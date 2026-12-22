@@ -138,6 +138,12 @@
         DECKS["use-" + (t + 1)] = { key: "use-" + (t + 1), kind: "use", n: t + 1, heading: "הכי שמיש · " + (t * TIER + 1) + "–" + (t * TIER + items.length),
           title: "מילים " + (t * TIER + 1) + "–" + (t * TIER + items.length) + " בדירוג השמישות, מהשמיש ביותר", items };
       }
+      const verbs = all.filter(it => it.pos === "verb").sort(byUse);
+      for (let t = 0; t * TIER < verbs.length; t++) {
+        const items = verbs.slice(t * TIER, (t + 1) * TIER);
+        DECKS["verb-" + (t + 1)] = { key: "verb-" + (t + 1), kind: "verb", n: t + 1, heading: "פעלים · " + (t * TIER + 1) + "–" + (t * TIER + items.length),
+          title: "פעלים " + (t * TIER + 1) + "–" + (t * TIER + items.length) + " בדירוג השמישות, מהשמיש ביותר", items };
+      }
       Object.keys(SECTORS).forEach(slug => {
         const items = all.filter(it => (it.sectors || []).includes(slug)).sort(byUse);
         if (items.length) DECKS["sec-" + slug] = { key: "sec-" + slug, kind: "sec", slug, heading: SECTORS[slug], title: items.length + " מילים, מהשמישה ביותר לפחות שמישה", items };
@@ -199,8 +205,9 @@
       ${deckList("use").length ? `<div class="modes" role="tablist" aria-label="סדר המילים">
         <button class="mode ${mode === "lesson" ? "on" : ""}" data-mode="lesson">לפי שיעורים</button>
         <button class="mode ${mode === "use" ? "on" : ""}" data-mode="use">הכי שמיש</button>
-        <button class="mode ${mode === "sec" ? "on" : ""}" data-mode="sec">לפי סקטור</button></div>
-        <p class="modehint">${mode === "lesson" ? "המילים לפי המפגשים בספר." : mode === "use" ? "כל המילים מדורגות לפי כמה הן שימושיות בשיחה יומיומית, מהשמישה ביותר. כל חבילה 50 מילים." : "כל סקטור מסודר מהמילה השמישה ביותר לפחות שמישה."}</p>` : ""}
+        <button class="mode ${mode === "sec" ? "on" : ""}" data-mode="sec">לפי סקטור</button>
+        ${deckList("verb").length ? `<button class="mode ${mode === "verb" ? "on" : ""}" data-mode="verb">פעלים</button>` : ""}</div>
+        <p class="modehint">${mode === "lesson" ? "המילים לפי המפגשים בספר." : mode === "use" ? "כל המילים מדורגות לפי כמה הן שימושיות בשיחה יומיומית, מהשמישה ביותר. כל חבילה 50 מילים." : mode === "verb" ? "רק הפעלים מכל המפגשים, מהשמיש ביותר לפחות שמיש." : "כל סקטור מסודר מהמילה השמישה ביותר לפחות שמישה."}</p>` : ""}
       <div class="lessons">${decks.map(les => {
         const s = stats(les);
         return `<button class="lesson" data-lesson="${esc(les.key)}">
@@ -355,8 +362,10 @@
   }
   function metaRow(it) {
     if (!it.use && !(it.sectors || []).length) return "";
+    const POS = { verb: "פועל", noun: "שם עצם", adj: "שם תואר", adv: "תואר הפועל", particle: "מילת יחס/קישור", number: "מספר", phrase: "ביטוי" };
+    const pos = it.pos && POS[it.pos] ? `<span class="tag pos">${POS[it.pos]}</span>` : "";
     const secs = (it.sectors || []).map(x => `<span class="tag">${esc(SECTORS[x] || x)}</span>`).join(" ");
-    return `<div class="wmeta">${it.use ? `<span class="use" title="שמישות בשיחה יומיומית, 1–10">שמישות ${it.use}/10</span>` : ""} ${secs}</div>`;
+    return `<div class="wmeta">${it.use ? `<span class="use" title="שמישות בשיחה יומיומית, 1–10">שמישות ${it.use}/10</span>` : ""} ${pos} ${secs}</div>`;
   }
   function rootRow(it) {
     const r = it.root; if (!r || !r.he) return "";
@@ -414,7 +423,7 @@
     $app.querySelector("[data-back]").onclick = () => openLessonMenu(les.key);
     $app.querySelectorAll("[data-id]").forEach(b => b.onclick = () => play(les.items.find(x => x.id === b.dataset.id), false, b));
     // export hook: hand over every row
-    addEventListener("claude:export", e => e.detail.setRows(".wordlist", les.items.map(it => ({ "#": it.n, "ערבית (תעתיק)": it.tl, "ערבית": it.ar, "עברית": it.he, "שורש": it.root ? it.root.he : "", "שמישות": it.use || "", "סקטור": (it.sectors || []).map(x => SECTORS[x] || x).join(", "), "מצב": store.status[it.id] || "" }))));
+    addEventListener("claude:export", e => e.detail.setRows(".wordlist", les.items.map(it => ({ "#": it.n, "ערבית (תעתיק)": it.tl, "ערבית": it.ar, "עברית": it.he, "שורש": it.root ? it.root.he : "", "שמישות": it.use || "", "חלק דיבר": it.pos || "", "סקטור": (it.sectors || []).map(x => SECTORS[x] || x).join(", "), "מצב": store.status[it.id] || "" }))));
   }
 
   // ---------- keyboard ----------
@@ -436,14 +445,14 @@
         if (S.screen === "menu") { openLessonMenu(S.lesson); return; }
         if (S.screen === "cards" && !currentItem()) S.screen = "home";
       } else {
-        const m = /^#((?:lesson|use)-\d+|sec-[a-z]+)$/.exec(location.hash);
+        const m = /^#((?:lesson|use|verb)-\d+|sec-[a-z]+)$/.exec(location.hash);
         if (m && lesson(m[1])) { openLessonMenu(m[1]); return; }
       }
       render();
     }).catch(() => { $app.innerHTML = '<p>לא הצלחתי לטעון את רשימת המילים (vocab.json).</p>'; });
   }
   addEventListener("hashchange", () => {
-    const m = /^#((?:lesson|use)-\d+|sec-[a-z]+)$/.exec(location.hash);
+    const m = /^#((?:lesson|use|verb)-\d+|sec-[a-z]+)$/.exec(location.hash);
     if (m && lesson(m[1]) && S.lesson !== m[1]) openLessonMenu(m[1]);
     else if (!location.hash && S.screen !== "home") go("home");
   });
