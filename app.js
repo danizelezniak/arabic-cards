@@ -4,13 +4,14 @@
   const STORE_KEY = "arabic-flashcards-v1";
   const $app = document.getElementById("app");
   let DATA = null;            // {sessions:[{n,title,count,items:[...]}]}
-  let store = load();         // {status:{id:"known"|"unknown"}, settings:{...}}
+  let store = load();         // {status:{id:"known"|"unknown"}, settings:{...}, srs:{id:{d,i,e,r,l,t}}}
   let S = {                   // volatile session state (also kept by claude.hot)
     screen: "home", lesson: null, order: [], idx: 0, revealed: false,
     filter: "all", round: { ok: 0, no: 0 }, view: "cards"
   };
   const defaults = { dir: "he2ar", shuffle: true, autoplay: true, voice: "teacher" };
   store.settings = Object.assign({}, defaults, store.settings || {});
+  store.srs = store.srs || {};
 
   function load() {
     try { return JSON.parse(localStorage.getItem(STORE_KEY)) || { status: {}, settings: {} }; }
@@ -107,7 +108,7 @@
     if (slow) playElement(item, 0.7, btn); else playBuffer(item, 1, btn);
   }
   function preload(item) { const t = trackFor(item); if (t && audioCtx()) bufferFor(t.src).catch(() => { }); }
-  window.__fc = { buffers, elements };
+  window.__fc = { buffers, elements, srs: { schedule, nextInterval, srsOf, dueList, dayStr, daysUntil, store: () => store } };
 
   // ---------- helpers ----------
   const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -116,6 +117,45 @@
     if (!t) { t = document.createElement("div"); t.className = "toast"; document.body.appendChild(t); }
     t.textContent = msg; t.classList.add("show");
     clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove("show"), 1800);
+  }
+  // ---------- spaced repetition (SM-2 style, three grades: again / hard / good) ----------
+  // store.srs[id] = { d: "YYYY-MM-DD" next review, i: interval in days, e: ease factor, r: successes in a row, l: lapses, t: last review }
+  // A word marked "לא ידעתי" before this existed (status unknown, no record) counts as due today.
+  const DAY = 86400000;
+  function dayStr(offset) { const d = new Date(Date.now() + (offset || 0) * DAY); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function daysUntil(ds) { const p = String(ds || "").split("-").map(Number); if (p.length !== 3 || p.some(isNaN)) return 0; const t = new Date(); return Math.round((new Date(p[0], p[1] - 1, p[2]) - new Date(t.getFullYear(), t.getMonth(), t.getDate())) / DAY); }
+  function srsOf(id) { return store.srs[id] || (store.status[id] === "unknown" ? { d: dayStr(0), i: 0, e: 2.5, r: 0, l: 0 } : null); }
+  function nextInterval(rec, grade) {
+    const r = rec || { i: 0, e: 2.5, r: 0, l: 0 };
+    if (grade === "again") return 0;
+    if (grade === "hard") return r.r === 0 ? 1 : Math.max(r.i + 1, Math.round(r.i * 1.2));
+    return r.r === 0 ? 1 : r.r === 1 ? 3 : Math.min(365, Math.round(r.i * r.e));
+  }
+  function schedule(id, grade) {
+    const r = Object.assign({ i: 0, e: 2.5, r: 0, l: 0 }, srsOf(id) || {});
+    let i = nextInterval(r, grade);
+    if (grade === "again") { r.e = Math.max(1.3, r.e - 0.2); r.r = 0; r.l++; }
+    else { if (grade === "hard") r.e = Math.max(1.3, r.e - 0.15); r.r++; }
+    if (i >= 7) { const f = Math.floor(i * 0.08); i += Math.floor(Math.random() * (2 * f + 1)) - f; }   // spread reviews a little
+    r.i = i; r.d = dayStr(i); r.t = dayStr(0);
+    store.srs[id] = r; return r;
+  }
+  function ivlLabel(n) { return n <= 0 ? "שוב היום" : n === 1 ? "מחר" : n < 7 ? n + " ימים" : n < 11 ? "שבוע" : n < 25 ? Math.round(n / 7) + " שבועות" : n < 45 ? "חודש" : n < 330 ? Math.round(n / 30) + " חודשים" : "שנה"; }
+  const GRADES = [["again", "✗ לא ידעתי"], ["hard", "≈ בקושי"], ["good", "✓ ידעתי"]];
+  function dueList(when) {   // when 0: due today or overdue; when 1: due tomorrow
+    if (!DECKS) buildDecks();
+    const out = [];
+    ALL.forEach((it, id) => { const r = srsOf(id); if (!r) return; const n = daysUntil(r.d); if (when === 0 ? n <= 0 : n === when) out.push({ it, n }); });
+    return out.sort((a, b) => a.n - b.n || (b.it.use || 0) - (a.it.use || 0)).map(x => x.it);
+  }
+  function tracked() { if (!DECKS) buildDecks(); let n = 0; ALL.forEach((it, id) => { if (srsOf(id)) n++; }); return n; }
+  function reviewDeck(fresh) {
+    if (!DECKS) buildDecks();
+    if (fresh || !DECKS.review) {
+      const items = dueList(0);
+      DECKS.review = { key: "review", kind: "review", n: 0, badge: "↻", heading: "חזרה יומית", title: items.length ? items.length + " מילים שהגיע זמנן לחזרה, מכל החבילות" : "אין מילים לחזרה היום", items };
+    }
+    return DECKS.review;
   }
   // ---------- decks: lessons, usefulness tiers, sectors ----------
   const SECTORS = { basics: "ברכות ובסיסי", family: "משפחה", food: "אוכל ושתייה", home: "בית וחפצים", city: "עיר ומקומות", transport: "תחבורה ונסיעות",
@@ -149,8 +189,55 @@
         if (items.length) DECKS["sec-" + slug] = { key: "sec-" + slug, kind: "sec", slug, heading: SECTORS[slug], title: items.length + " מילים, מהשמישה ביותר לפחות שמישה", items };
       });
     }
+    ALL = new Map(all.map(it => [it.id, it]));
+    buildLinkDecks(all);
   }
-  function lesson(k) { if (!DECKS) buildDecks(); if (typeof k === "number") k = "lesson-" + k; return DECKS[k] || null; }
+  // ---------- decks built from word relations (vocab.links, flashcards_links.py) ----------
+  const GT = 25;                         // groups per deck
+  let ALL = new Map();                   // id -> item (also pseudo-items of the group decks)
+  function findItem(id) { return ALL.get(id) || null; }
+  function tiers(list, prefix, kind, heading, title, unit) {
+    const big = list.length > TIER;
+    for (let t = 0; t * TIER < list.length; t++) {
+      const items = list.slice(t * TIER, (t + 1) * TIER), a = t * TIER + 1, b = t * TIER + items.length;
+      DECKS[prefix + (t + 1)] = { key: prefix + (t + 1), kind, n: t + 1, unit, heading: heading + (big ? " · " + a + "–" + b : ""), title: title(items.length, a, b), items };
+    }
+  }
+  function buildLinkDecks(all) {
+    const L = DATA.links || {};
+    // synonyms: one meaning, several different Arabic words → one pseudo-item per group
+    const groups = (L.syn || []).map((g, i) => {
+      const members = g.members.map(findItem).filter(Boolean);
+      return { id: "syn-" + (i + 1), group: "syn", n: i + 1, he: g.he, members, note: g.note || "", use: Math.max(0, ...members.map(m => m.use || 0)) };
+    }).filter(g => g.members.length > 1);
+    groups.forEach(g => ALL.set(g.id, g));
+    for (let t = 0; t * GT < groups.length; t++) {
+      const items = groups.slice(t * GT, (t + 1) * GT), a = t * GT + 1, b = t * GT + items.length;
+      DECKS["syn-" + (t + 1)] = { key: "syn-" + (t + 1), kind: "syn", n: t + 1, unit: "קבוצות", heading: "מילים נרדפות" + (groups.length > GT ? " · " + a + "–" + b : ""),
+        title: items.length + " קבוצות של מילים שונות בערבית עם אותה משמעות", items };
+    }
+    // more than one meaning: the word on the front, all its meanings on the back
+    const recs = (L.homo || []).map(h => {
+      const it = findItem(h.id); if (!it) return null;
+      return { id: "homo-" + h.id, group: "homo", item: it, n: it.n, page: it.page, kind: h.kind || "same", others: h.others || [], note: h.note || "",
+        pair: h.pair_id ? findItem(h.pair_id) : null, pair_ar: h.pair_ar, pair_tl: h.pair_tl, pair_he: h.pair_he, use: it.use || 0, _i: it._i };
+    }).filter(Boolean).sort(byUse);
+    recs.forEach(r => ALL.set(r.id, r));
+    for (let t = 0; t * GT < recs.length; t++) {
+      const items = recs.slice(t * GT, (t + 1) * GT), a = t * GT + 1, b = t * GT + items.length;
+      DECKS["homo-" + (t + 1)] = { key: "homo-" + (t + 1), kind: "homo", n: t + 1, heading: "מילה אחת, כמה משמעויות" + (recs.length > GT ? " · " + a + "–" + b : ""),
+        title: items.length + " מילים שיש להן יותר ממשמעות אחת, או שנבדלות ממילה אחרת רק בתנועות", items };
+    }
+    // Hebrew look-alikes: same/close meaning in tiers, false friends in their own deck
+    const cogs = all.filter(it => it.cog && it.cog.he_like).sort(byUse);
+    tiers(cogs.filter(it => it.cog.relation !== "false"), "cog-", "cog", "דומה לעברית", (n, a, b) => n + " מילים שדומות למילה עברית עם אותה משמעות (או קרובה), מהשמישה ביותר");
+    const fals = cogs.filter(it => it.cog.relation === "false");
+    if (fals.length) DECKS["cog-false"] = { key: "cog-false", kind: "cog", n: 99, badge: "⚠", heading: "דומה לעברית, אבל משמעות אחרת", title: fals.length + " מילים שנשמעות כמו מילה עברית, והמשמעות שלהן שונה – זהירות", items: fals };
+  }
+  // the real word behind a card: a group's first member, a multi-meaning record's word, or the item itself
+  function primary(it) { return !it ? null : it.group === "syn" ? it.members[0] : it.group === "homo" ? it.item : it; }
+  function frontIsArabic(it) { return !!it && (it.group === "homo" || store.settings.dir === "ar2he"); }
+  function lesson(k) { if (!DECKS) buildDecks(); if (typeof k === "number") k = "lesson-" + k; if (k === "review") return reviewDeck(); return DECKS[k] || null; }
   function deckList(kind) { if (!DECKS) buildDecks(); return Object.values(DECKS).filter(d => d.kind === kind); }
   function hasTeacher() { return DATA.sessions.some(s => s.items.some(i => i.teacher && i.teacher.src)); }
   function teacherCount(les) { return les.items.filter(i => i.teacher && i.teacher.src).length; }
@@ -170,13 +257,13 @@
     render();
   }
   function startLesson(n, filter) {
-    const les = lesson(n); if (!les) return; n = les.key;
+    const les = n === "review" ? reviewDeck(true) : lesson(n); if (!les) return; n = les.key;
     let items = les.items;
     if (filter === "unknown") items = items.filter(it => store.status[it.id] !== "known");
-    if (!items.length) { toast("אין כאן מילים לתרגול"); items = les.items; filter = "all"; }
+    if (!items.length) { toast(les.kind === "review" ? "אין מילים לחזרה היום" : "אין כאן מילים לתרגול"); if (!les.items.length) return; items = les.items; filter = "all"; }
     let order = items.map(it => it.id);
-    if (store.settings.shuffle && les.kind === "lesson") order = shuffled(order);
-    go("cards", { lesson: n, order, idx: 0, revealed: false, filter, round: { ok: 0, no: 0 }, view: "cards" });
+    if (store.settings.shuffle && les.kind === "lesson" || les.kind === "review") order = shuffled(order);
+    go("cards", { lesson: n, order, idx: 0, revealed: false, filter, round: { ok: 0, no: 0 }, again: {}, view: "cards" });
   }
 
   // ---------- screens ----------
@@ -191,7 +278,15 @@
 
   function renderHome() {
     const st = store.settings;
-    const mode = deckList("use").length && st.mode ? st.mode : "lesson";
+    const mode = st.mode && deckList(st.mode).length ? st.mode : "lesson";
+    const MODES = [["lesson", "לפי שיעורים", "המילים לפי המפגשים בספר."],
+      ["use", "הכי שמיש", "כל המילים מדורגות לפי כמה הן שימושיות בשיחה יומיומית, מהשמישה ביותר. כל חבילה 50 מילים."],
+      ["sec", "לפי סקטור", "כל סקטור מסודר מהמילה השמישה ביותר לפחות שמישה."],
+      ["verb", "פעלים", "רק הפעלים מכל המפגשים, מהשמיש ביותר לפחות שמיש."],
+      ["syn", "נרדפות", "קבוצות של מילים שונות בערבית עם אותה משמעות. בכרטיס רואים את המשמעות בעברית ומנסים להיזכר בכל המילים."],
+      ["homo", "כמה משמעויות", "מילים בערבית שיש להן יותר ממשמעות אחת, וזוגות מילים שנבדלים רק בתנועות. בכרטיס רואים את המילה ומנסים להיזכר בכל המשמעויות."],
+      ["cog", "דומה לעברית", "מילים שדומות למילה עברית: אותו שורש שמי או מילה שאולה. חבילה נפרדת לחברים כוזבים: נשמע כמו מילה עברית, אבל המשמעות אחרת."]];
+    const modes = MODES.filter(m => m[0] === "lesson" || deckList(m[0]).length);
     const decks = deckList(mode).sort((a, b) => mode === "sec" ? b.items.length - a.items.length : a.n - b.n);
     h(`
       <div class="hero"><h1>כרטיסיות ערבית מדוברת</h1>
@@ -202,27 +297,34 @@
         <button class="chip ${st.shuffle ? "on" : ""}" data-toggle="shuffle">ערבוב</button>
         <button class="chip ${st.autoplay ? "on" : ""}" data-toggle="autoplay"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> השמעה אוטומטית</button>
       </div>
-      ${deckList("use").length ? `<div class="modes" role="tablist" aria-label="סדר המילים">
-        <button class="mode ${mode === "lesson" ? "on" : ""}" data-mode="lesson">לפי שיעורים</button>
-        <button class="mode ${mode === "use" ? "on" : ""}" data-mode="use">הכי שמיש</button>
-        <button class="mode ${mode === "sec" ? "on" : ""}" data-mode="sec">לפי סקטור</button>
-        ${deckList("verb").length ? `<button class="mode ${mode === "verb" ? "on" : ""}" data-mode="verb">פעלים</button>` : ""}</div>
-        <p class="modehint">${mode === "lesson" ? "המילים לפי המפגשים בספר." : mode === "use" ? "כל המילים מדורגות לפי כמה הן שימושיות בשיחה יומיומית, מהשמישה ביותר. כל חבילה 50 מילים." : mode === "verb" ? "רק הפעלים מכל המפגשים, מהשמיש ביותר לפחות שמיש." : "כל סקטור מסודר מהמילה השמישה ביותר לפחות שמישה."}</p>` : ""}
+      ${reviewPanel()}
+      ${modes.length > 1 ? `<div class="modes" role="tablist" aria-label="סדר המילים">${modes.map(m => `<button class="mode ${mode === m[0] ? "on" : ""}" data-mode="${m[0]}">${m[1]}</button>`).join("")}</div>
+        <p class="modehint">${esc((modes.find(m => m[0] === mode) || MODES[0])[2])}</p>` : ""}
       <div class="lessons">${decks.map(les => {
         const s = stats(les);
         return `<button class="lesson" data-lesson="${esc(les.key)}">
-          <div class="num ${les.kind}">${les.kind === "sec" ? s.total : les.n}</div>
+          <div class="num ${les.kind}">${les.badge || (les.kind === "sec" ? s.total : les.n)}</div>
           <div class="body"><div class="name">${les.kind === "lesson" ? "מפגש " + les.n + " · " + esc(les.title) : esc(les.heading)}</div>
-          <div class="meta">${les.kind === "sec" ? "" : s.total + " מילים"}${teacherCount(les) ? " · קול המורה" : ""} · ידעתי ${s.ok} · לא ידעתי ${s.no}${s.seen ? "" : " · עוד לא התחלת"}</div>
+          <div class="meta">${les.kind === "sec" ? "" : s.total + " " + (les.unit || "מילים")}${teacherCount(les) ? " · קול המורה" : ""} · ידעתי ${s.ok} · לא ידעתי ${s.no}${s.seen ? "" : " · עוד לא התחלת"}</div>
           <div class="bar"><div class="ok" style="width:${100 * s.ok / s.total}%"></div><div class="no" style="width:${100 * s.no / s.total}%"></div></div></div>
           <div class="chev"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div></button>`;
       }).join("")}</div>
       <div class="foot">הקול: ${esc(DATA.voice_label || "קול סינתטי (Azure, ניב ירדני)")}. ההתקדמות נשמרת בדפדפן הזה בלבד. <button class="chip" data-reset>איפוס ההתקדמות</button></div>`);
     $app.querySelectorAll("[data-lesson]").forEach(b => b.onclick = () => openLessonMenu(b.dataset.lesson));
+    const rv = $app.querySelector("[data-review]"); if (rv) rv.onclick = () => startLesson("review", "all");
     $app.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { store.settings.mode = b.dataset.mode; save(); render(); });
     $app.querySelectorAll("[data-set]").forEach(b => b.onclick = () => { store.settings[b.dataset.set] = b.dataset.val; save(); render(); });
     $app.querySelectorAll("[data-toggle]").forEach(b => b.onclick = () => { store.settings[b.dataset.toggle] = !store.settings[b.dataset.toggle]; save(); render(); });
-    const r = $app.querySelector("[data-reset]"); if (r) r.onclick = () => { if (r.dataset.armed) { store.status = {}; save(); render(); toast("ההתקדמות אופסה"); } else { r.dataset.armed = "1"; r.textContent = "בטוח? לחצו שוב לאיפוס"; } };
+    const r = $app.querySelector("[data-reset]"); if (r) r.onclick = () => { if (r.dataset.armed) { store.status = {}; store.srs = {}; if (DECKS) DECKS.review = null; save(); render(); toast("ההתקדמות אופסה"); } else { r.dataset.armed = "1"; r.textContent = "בטוח? לחצו שוב לאיפוס"; } };
+  }
+
+  function reviewPanel() {
+    const due = dueList(0).length, tmrw = dueList(1).length, trk = tracked();
+    const meta = trk
+      ? `היום לחזרה <b>${due}</b> · מחר <b>${tmrw}</b> · במעקב ${trk} מילים`
+      : "כל מילה שתסמן בכרטיסים נכנסת למעקב וחוזרת אליך בדיוק כשהיא עומדת להישכח: מחר, אחרי שלושה ימים, שבוע, חודש.";
+    return `<div class="review ${due ? "has" : ""}"><div class="rtxt"><div class="rtitle">↻ חזרה יומית</div><div class="rmeta">${meta}</div></div>
+      <button class="rbtn" data-review ${due ? "" : "disabled"}>${due ? "התחל חזרה (" + due + ")" : trk ? "אין מה לחזור היום" : "עוד אין מילים"}</button></div>`;
   }
 
   function openLessonMenu(n) {
@@ -230,10 +332,10 @@
     h(`
       <div class="top"><button class="iconbtn" data-back aria-label="חזרה"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <div style="flex:1;min-width:0"><h1>${esc(les.heading)}</h1><div class="sub">${esc(les.title)}</div></div></div>
-      <div class="summary"><h2>${s.total} מילים</h2>
+      <div class="summary"><h2>${s.total} ${les.unit || "מילים"}</h2>
         <div class="nums"><div class="ok">${s.ok}<span>ידעתי</span></div><div class="no">${s.no}<span>לא ידעתי</span></div><div>${s.total - s.seen}<span>עוד לא נבחנו</span></div></div>
         <div class="stack">
-          <button class="primary" data-start="all">תרגול כל המילים</button>
+          <button class="primary" data-start="all">תרגול ${les.unit === "קבוצות" ? "כל הקבוצות" : "כל המילים"}</button>
           <button data-start="unknown" ${s.ok === s.total ? "disabled" : ""}>רק מה שעוד לא ידעתי (${s.total - s.ok})</button>
           <button data-list>רשימת המילים עם שמע</button>
         </div></div>`);
@@ -253,30 +355,23 @@
   function renderCards() {
     const les = lesson(S.lesson), it = currentItem();
     if (!les || !it) { go("summary"); return; }
-    const he2ar = store.settings.dir === "he2ar";
     const total = S.order.length, pos = S.idx + 1;
-    const front = he2ar
-      ? `<div class="he">${esc(it.he)}</div><div class="flipnote">איך אומרים את זה בערבית?</div>`
-      : `<div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div>${soundRow(it)}<div class="flipnote">מה זה אומר?</div>`;
-    const back = he2ar
-      ? `<div class="he small">${esc(it.he)}</div><div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div>${rootRow(it)}${metaRow(it)}${soundRow(it)}`
-      : `<div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div><div class="he">${esc(it.he)}</div>${rootRow(it)}${metaRow(it)}${soundRow(it)}`;
-    const doubt = (it.conf && it.conf !== "high") ? `<div class="doubt" title="${esc(it.note || "")}">⚠ התמלול של המילה הזו עוד לא אומת מול הספר${it.page ? " (עמ׳ " + esc(it.page) + ")" : ""}</div>` : "";
+    const { front, back, doubt, label } = cardFaces(it);
     h(`
       <div class="top"><button class="iconbtn" data-back aria-label="חזרה"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <h1>${esc(les.heading)}${S.filter === "unknown" ? " · חזרה על מה שלא ידעתי" : ""}</h1>
         <button class="iconbtn" data-list title="רשימת המילים"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
       <div class="prog"><span>${pos} / ${total}</span><div class="bar"><div class="ok" style="width:${100 * S.round.ok / total}%"></div><div class="no" style="width:${100 * S.round.no / total}%"></div></div><span>✓ ${S.round.ok} · ✗ ${S.round.no}</span></div>
       <div class="card" data-card tabindex="0">
-        <div class="label">${S.revealed ? "תשובה" : (he2ar ? "עברית" : "ערבית")}</div>
-        <div class="page">${it.page ? "עמ׳ " + esc(it.page) + " · " : ""}#${esc(it.n)}</div>
+        <div class="label">${S.revealed ? "תשובה" : label}</div>
+        <div class="page">${it.page ? "עמ׳ " + esc(it.page) + " · " : ""}${it.group === "syn" ? "קבוצה " : "#"}${esc(it.n)}</div>
         ${S.revealed ? back + doubt : front}
         ${recRow(it)}
       </div>
       ${S.revealed
-        ? `<div class="actions"><button class="btn-no" data-mark="unknown">✗ לא ידעתי</button><button class="btn-ok" data-mark="known">✓ ידעתי</button></div>`
+        ? `<div class="actions grade">${GRADES.map(g => `<button class="btn-${g[0]}" data-mark="${g[0]}">${g[1]}<small>${ivlLabel(nextInterval(srsOf(it.id), g[0]))}</small></button>`).join("")}</div>`
         : `<div class="actions"><button class="btn-reveal" data-reveal>הצג תשובה</button></div>`}
-      <div class="hint">אפשר ללחוץ על הכרטיס כדי להפוך · מקשים: רווח = הפוך, חץ ימינה = ידעתי, חץ שמאלה = לא ידעתי</div>`);
+      <div class="hint">אפשר ללחוץ על הכרטיס כדי להפוך · מקשים: רווח = הפוך, חץ ימינה = ידעתי, חץ למטה = בקושי, חץ שמאלה = לא ידעתי</div>`);
     $app.querySelector("[data-back]").onclick = () => openLessonMenu(les.key);
     $app.querySelector("[data-list]").onclick = () => go("list", { lesson: les.key });
     const rcb = $app.querySelector("[data-rec]"); if (rcb) rcb.onclick = e => { e.stopPropagation(); recordAnswer(it); };
@@ -289,11 +384,11 @@
     $app.querySelectorAll("[data-mark]").forEach(b => b.onclick = () => mark(b.dataset.mark));
     wireSound(it);
     // preload the next card's audio
-    const nxt = les.items.find(x => x.id === S.order[S.idx + 1]); if (nxt) preload(nxt);
+    const nxt = primary(les.items.find(x => x.id === S.order[S.idx + 1])); if (nxt) preload(nxt);
     // swipe left/right after reveal
     let x0 = null;
     card.ontouchstart = e => { x0 = e.touches[0].clientX; };
-    card.ontouchend = e => { if (x0 == null || !S.revealed) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (dx > 70) mark("known"); else if (dx < -70) mark("unknown"); };
+    card.ontouchend = e => { if (x0 == null || !S.revealed) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (dx > 70) mark("good"); else if (dx < -70) mark("again"); };
   }
   // ---------- speaking check (phone's speech recognition, Arabic) ----------
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition || null;
@@ -345,7 +440,7 @@
     } else { toast("הדפדפן הזה לא תומך בהקלטה"); }
   }
   function recRow(it) {
-    if (!SR && !canRecord) return "";
+    if ((!SR && !canRecord) || it.group) return "";
     const r = S.rec && S.rec.id === it.id ? S.rec : null;
     const mic = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
     let body = "";
@@ -372,26 +467,76 @@
     const base = r.base_he ? ` <span class="sep">·</span> <span class="base">${esc(r.base_he)} <span lang="ar">${esc(r.base_ar || "")}</span>${r.base_meaning ? " (" + esc(r.base_meaning) + ")" : ""}</span>` : "";
     return `<div class="root" title="${esc(r.note || "")}"><span class="lbl">שורש</span> <b>${esc(r.he)}</b> <span lang="ar">${esc(r.ar || "")}</span>${base}</div>`;
   }
-  function soundRow(it) {
+  function cardFaces(it) {
+    const he2ar = store.settings.dir === "he2ar";
+    if (it.group === "syn") {
+      const first = it.members[0];
+      const members = `<div class="grp">${it.members.map(m => `<div class="gm"><div class="tl">${esc(m.tl)}</div><div class="ar" lang="ar">${esc(m.ar)}</div><div class="gmeta">${esc(m.he)}${m.use ? ` <span class="use">· שמישות ${m.use}/10</span>` : ""}</div>${soundRow(m, true)}</div>`).join("")}</div>`;
+      return {
+        label: "מילים נרדפות",
+        front: he2ar
+          ? `<div class="he">${esc(it.he)}</div><div class="flipnote">${it.members.length} מילים שונות בערבית אומרות את זה – נסו להיזכר בכולן</div>`
+          : `<div class="tl">${esc(first.tl)}</div><div class="ar" lang="ar">${esc(first.ar)}</div>${soundRow(first, true)}<div class="flipnote">מה זה אומר, ואיזו מילה נוספת אומרת אותו דבר?</div>`,
+        back: `<div class="he small">${esc(it.he)}</div>${members}${it.note ? `<div class="gnote">${esc(it.note)}</div>` : ""}`, doubt: "" };
+    }
+    if (it.group === "homo") {
+      const w = it.item, word = `<div class="tl">${esc(w.tl)}</div><div class="ar" lang="ar">${esc(w.ar)}</div>${soundRow(w, true)}`;
+      const pair = it.pair ? `<div class="alt pair"><span class="k">≈</span><div><b>${esc(it.pair.tl)}</b> <span lang="ar">${esc(it.pair.ar)}</span> = ${esc(it.pair.he)}<div class="exs">אותן אותיות, תנועות אחרות</div></div>${soundRow(it.pair, true)}</div>`
+        : it.pair_ar ? `<div class="alt pair"><span class="k">≈</span><div><b>${esc(it.pair_tl || "")}</b> <span lang="ar">${esc(it.pair_ar)}</span> = ${esc(it.pair_he || "")}<div class="exs">אותן אותיות, תנועות אחרות</div></div></div>` : "";
+      const alts = `<div class="alts"><div class="alt"><span class="k">1</span><div>${esc(w.he)}</div></div>${it.others.map((o, i) => `<div class="alt"><span class="k">${i + 2}</span><div>${esc(o.he)}${o.ex_ar ? `<div class="exs"><span lang="ar">${esc(o.ex_ar)}</span>${o.ex_tl ? " · " + esc(o.ex_tl) : ""}${o.ex_he ? " · " + esc(o.ex_he) : ""}</div>` : ""}</div></div>`).join("")}${pair}</div>`;
+      const q = it.kind === "vowel" && (it.pair || it.pair_ar) ? "יש מילה שנכתבת באותן אותיות עם תנועות אחרות. מה שתי המילים אומרות?" : "למילה הזו יש יותר ממשמעות אחת. מה הן?";
+      return { label: "כמה משמעויות", front: `${word}<div class="flipnote">${q}</div>`, back: `${word}${alts}${it.note ? `<div class="gnote">${esc(it.note)}</div>` : ""}`, doubt: "" };
+    }
+    const front = he2ar
+      ? `<div class="he">${esc(it.he)}</div><div class="flipnote">איך אומרים את זה בערבית?</div>`
+      : `<div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div>${soundRow(it)}<div class="flipnote">${it.cog && it.cog.relation === "false" ? "מה זה אומר? זהירות, זה לא מה שזה נשמע" : "מה זה אומר?"}</div>`;
+    const back = he2ar
+      ? `<div class="he small">${esc(it.he)}</div><div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div>${rootRow(it)}${cogRow(it)}${homoRow(it)}${metaRow(it)}${soundRow(it)}`
+      : `<div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div><div class="he">${esc(it.he)}</div>${rootRow(it)}${cogRow(it)}${homoRow(it)}${metaRow(it)}${soundRow(it)}`;
+    const doubt = (it.conf && it.conf !== "high") ? `<div class="doubt" title="${esc(it.note || "")}">⚠ התמלול של המילה הזו עוד לא אומת מול הספר${it.page ? " (עמ׳ " + esc(it.page) + ")" : ""}</div>` : "";
+    return { label: he2ar ? "עברית" : "ערבית", front, back, doubt };
+  }
+  // "דומה לעברית" line: the Hebrew look-alike, the letter correspondence, and whether the meaning is the same
+  function cogRow(it) {
+    const c = it.cog; if (!c || !c.he_like) return "";
+    const lbl = c.relation === "false" ? "נשמע כמו" : c.relation === "close" ? "קרוב לעברית" : "דומה לעברית";
+    return `<div class="cog ${esc(c.relation)}"><span class="lbl">${lbl}</span> <b>${esc(c.he_like)}</b>${c.relation === "false" ? ` <span class="warn">אבל המשמעות אחרת</span>` : ""}${c.corr ? ` <span class="corr">${esc(c.corr)}</span>` : ""}${c.note ? ` <span class="sep">·</span> ${esc(c.note)}` : ""}</div>`;
+  }
+  // "עוד משמעות" line on an ordinary card: the other meanings of the same word / its vowel twin
+  function homoRow(it) {
+    const hm = it.homo; if (!hm) return "";
+    const others = (hm.others || []).map(o => esc(o.he));
+    const pair = hm.pair_id ? findItem(hm.pair_id) : null;
+    const twin = pair ? `<b>${esc(pair.tl)}</b> = ${esc(pair.he)}` : hm.pair_ar ? `<b>${esc(hm.pair_tl || "")}</b> <span lang="ar">${esc(hm.pair_ar)}</span> = ${esc(hm.pair_he || "")}` : "";
+    if (!others.length && !twin) return "";
+    return `<div class="more">${others.length ? `<span class="lbl">עוד משמעות</span> ${others.join(" · ")}` : ""}${twin ? `${others.length ? ` <span class="sep">·</span> ` : ""}<span class="lbl">תנועות אחרות</span> ${twin}` : ""}</div>`;
+  }
+  function soundRow(it, pid) {
     const t = trackFor(it);
     if (!t) return `<div class="sound"><span style="color:var(--muted);font-size:.85rem">אין הקלטה</span></div>`;
-    return `<div class="sound" title="${t === it.teacher ? "קול המורה" : "קול מחשב"}"><button data-play="normal" aria-label="השמעה"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> השמע</button><button data-play="slow" aria-label="השמעה איטית"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path d="M16 12h5M18.5 9.5 21 12l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> לאט</button></div>`;
+    const p = pid ? ` data-pid="${esc(it.id)}"` : "";
+    return `<div class="sound" title="${t === it.teacher ? "קול המורה" : "קול מחשב"}"><button data-play="normal"${p} aria-label="השמעה"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> השמע</button><button data-play="slow"${p} aria-label="השמעה איטית"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path d="M16 12h5M18.5 9.5 21 12l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> לאט</button></div>`;
   }
   function wireSound(it) {
-    $app.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.stopPropagation(); play(it, b.dataset.play === "slow", b); });
+    $app.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.stopPropagation(); play(b.dataset.pid ? findItem(b.dataset.pid) : it, b.dataset.play === "slow", b); });
   }
   function reveal() {
     S.revealed = true; render();
     const it = currentItem();
-    if (store.settings.autoplay && store.settings.dir === "he2ar" && it) play(it, false, $app.querySelector('[data-play="normal"]'));
+    if (store.settings.autoplay && it && !frontIsArabic(it)) play(primary(it), false, $app.querySelector('[data-play="normal"]'));
   }
-  function mark(status) {
+  function mark(grade) {
     const it = currentItem(); if (!it) return;
-    store.status[it.id] = status; save();
-    S.round[status === "known" ? "ok" : "no"]++;
+    if (grade === "known") grade = "good"; else if (grade === "unknown") grade = "again";
+    schedule(it.id, grade);
+    store.status[it.id] = grade === "again" ? "unknown" : "known"; save();
+    S.round[grade === "again" ? "no" : "ok"]++;
+    // a failed card comes back a few cards later in this round (once per round)
+    S.again = S.again || {};
+    if (grade === "again" && !S.again[it.id]) { S.again[it.id] = 1; S.order.splice(Math.min(S.order.length, S.idx + 9), 0, it.id); }
     if (S.idx + 1 >= S.order.length) { go("summary"); return; }
     S.idx++; S.revealed = false; render();
-    if (store.settings.autoplay && store.settings.dir === "ar2he") { const n = currentItem(); if (n) play(n, false, $app.querySelector('[data-play="normal"]')); }
+    const n = currentItem(); if (store.settings.autoplay && n && frontIsArabic(n)) play(primary(n), false, $app.querySelector('[data-play="normal"]'));
   }
 
   function renderSummary() {
@@ -401,6 +546,7 @@
       <div class="summary"><h2>${S.round.ok + S.round.no === S.order.length ? "כל הכבוד, סיימת את הסבב" : "סיכום"}</h2>
         <div class="nums"><div class="ok">${S.round.ok}<span>ידעתי</span></div><div class="no">${S.round.no}<span>לא ידעתי</span></div></div>
         <p style="color:var(--muted);margin:0">בסך הכול בחבילה הזו: ידעתי ${s.ok} מתוך ${s.total}.</p>
+        <p style="color:var(--muted);margin:6px 0 0">חזרה יומית: היום עוד ${dueList(0).length} · מחר ${dueList(1).length} מילים.</p>
         <div class="stack">
           ${s.ok < s.total ? `<button class="primary" data-start="unknown">חזרה על מה שלא ידעתי (${s.total - s.ok})</button>` : ""}
           <button data-start="all">שוב את כל החבילה</button>
@@ -416,24 +562,32 @@
     h(`
       <div class="top"><button class="iconbtn" data-back aria-label="חזרה"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <div style="flex:1;min-width:0"><h1>${esc(les.heading)} – רשימת המילים</h1><div class="sub">${les.items.length} מילים · לחיצה על הרמקול משמיעה</div></div></div>
-      <div class="wordlist">${les.items.map(it => `
-        <div class="word"><div class="n">${les.kind === "lesson" ? esc(it.n) : les.items.indexOf(it) + 1}<div class="st ${store.status[it.id] || ""}"></div></div>
-          <div class="w"><div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div><div class="he">${esc(it.he)}</div>${rootRow(it)}${metaRow(it)}</div>
-          ${trackFor(it) ? `<button data-id="${esc(it.id)}" aria-label="השמעה" title="${trackFor(it) === it.teacher ? "קול המורה" : "קול מחשב"}"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>` : "<span></span>"}</div>`).join("")}</div>`);
+      <div class="wordlist">${les.items.map((it, i) => listRow(les, it, i)).join("")}</div>`);
     $app.querySelector("[data-back]").onclick = () => openLessonMenu(les.key);
-    $app.querySelectorAll("[data-id]").forEach(b => b.onclick = () => play(les.items.find(x => x.id === b.dataset.id), false, b));
+    $app.querySelectorAll("[data-id]").forEach(b => b.onclick = () => play(findItem(b.dataset.id), false, b));
     // export hook: hand over every row
-    addEventListener("claude:export", e => e.detail.setRows(".wordlist", les.items.map(it => ({ "#": it.n, "ערבית (תעתיק)": it.tl, "ערבית": it.ar, "עברית": it.he, "שורש": it.root ? it.root.he : "", "שמישות": it.use || "", "חלק דיבר": it.pos || "", "סקטור": (it.sectors || []).map(x => SECTORS[x] || x).join(", "), "מצב": store.status[it.id] || "" }))));
+    addEventListener("claude:export", e => e.detail.setRows(".wordlist", les.items.map(it => ({ "#": it.n, "ערבית (תעתיק)": it.tl, "ערבית": it.ar, "עברית": it.he, "שורש": it.root ? it.root.he : "", "שמישות": it.use || "", "חלק דיבר": it.pos || "", "סקטור": (it.sectors || []).map(x => SECTORS[x] || x).join(", "), "דומה לעברית": it.cog ? it.cog.he_like + (it.cog.relation === "false" ? " (משמעות אחרת)" : "") : "", "מצב": store.status[it.id] || "", "חזרה הבאה": srsOf(it.id) ? srsOf(it.id).d : "" }))));
+  }
+
+  const SPK = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+  function spkBtn(w) { return trackFor(w) ? `<button data-id="${esc(w.id)}" aria-label="השמעה" title="${trackFor(w) === w.teacher ? "קול המורה" : "קול מחשב"}">${SPK}</button>` : "<span></span>"; }
+  function listRow(les, it, i) {
+    const num = `<div class="n">${les.kind === "lesson" ? esc(it.n) : i + 1}<div class="st ${store.status[it.id] || ""}"></div></div>`;
+    if (it.group === "syn") return `<div class="word grpw">${num}<div class="w"><div class="he big">${esc(it.he)}</div>${it.members.map(m => `<div class="gm"><span class="tl">${esc(m.tl)}</span> <span class="ar" lang="ar">${esc(m.ar)}</span> ${spkBtn(m)}</div>`).join("")}${it.note ? `<div class="gnote">${esc(it.note)}</div>` : ""}</div><span></span></div>`;
+    if (it.group === "homo") { const w = it.item, ms = [w.he].concat(it.others.map(o => o.he)); const twin = it.pair ? ` · <b>${esc(it.pair.tl)}</b> = ${esc(it.pair.he)}` : it.pair_ar ? ` · <b>${esc(it.pair_tl || "")}</b> = ${esc(it.pair_he || "")}` : "";
+      return `<div class="word">${num}<div class="w"><div class="tl">${esc(w.tl)}</div><div class="ar" lang="ar">${esc(w.ar)}</div><div class="he">${ms.map((m, k) => `<span class="k">${k + 1}</span> ${esc(m)}`).join(" ")}${twin}</div></div>${spkBtn(w)}</div>`; }
+    return `<div class="word">${num}<div class="w"><div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div><div class="he">${esc(it.he)}</div>${rootRow(it)}${cogRow(it)}${homoRow(it)}${metaRow(it)}</div>${spkBtn(it)}</div>`;
   }
 
   // ---------- keyboard ----------
   addEventListener("keydown", e => {
     if (S.screen !== "cards") return;
     if (e.key === " " || e.key === "Enter") { e.preventDefault(); if (!S.revealed) reveal(); }
-    else if (e.key === "ArrowRight" && S.revealed) mark("known");
-    else if (e.key === "ArrowLeft" && S.revealed) mark("unknown");
-    else if (e.key.toLowerCase() === "r") { const it = currentItem(); if (it) recordAnswer(it); }
-    else if (e.key.toLowerCase() === "p") { const it = currentItem(); if (it) play(it, false, $app.querySelector('[data-play="normal"]')); }
+    else if (e.key === "ArrowRight" && S.revealed) mark("good");
+    else if (e.key === "ArrowLeft" && S.revealed) mark("again");
+    else if (e.key === "ArrowDown" && S.revealed) { e.preventDefault(); mark("hard"); }
+    else if (e.key.toLowerCase() === "r") { const it = currentItem(); if (it && !it.group) recordAnswer(it); }
+    else if (e.key.toLowerCase() === "p") { const it = primary(currentItem()); if (it) play(it, false, $app.querySelector('[data-play="normal"]')); }
   });
 
   // ---------- boot ----------
@@ -445,14 +599,14 @@
         if (S.screen === "menu") { openLessonMenu(S.lesson); return; }
         if (S.screen === "cards" && !currentItem()) S.screen = "home";
       } else {
-        const m = /^#((?:lesson|use|verb)-\d+|sec-[a-z]+)$/.exec(location.hash);
+        const m = /^#((?:lesson|use|verb|syn|homo|cog)-\d+|sec-[a-z]+|cog-false|review)$/.exec(location.hash);
         if (m && lesson(m[1])) { openLessonMenu(m[1]); return; }
       }
       render();
     }).catch(() => { $app.innerHTML = '<p>לא הצלחתי לטעון את רשימת המילים (vocab.json).</p>'; });
   }
   addEventListener("hashchange", () => {
-    const m = /^#((?:lesson|use|verb)-\d+|sec-[a-z]+)$/.exec(location.hash);
+    const m = /^#((?:lesson|use|verb|syn|homo|cog)-\d+|sec-[a-z]+|cog-false|review)$/.exec(location.hash);
     if (m && lesson(m[1]) && S.lesson !== m[1]) openLessonMenu(m[1]);
     else if (!location.hash && S.screen !== "home") go("home");
   });
