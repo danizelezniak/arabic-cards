@@ -196,6 +196,7 @@
   const GT = 25;                         // groups per deck
   let ALL = new Map();                   // id -> item (also pseudo-items of the group decks)
   function findItem(id) { return ALL.get(id) || null; }
+  function chunk(n) { return n ? Math.ceil(n / Math.ceil(n / GT)) : GT; }   // even deck sizes: 76 → 4×19, not 25+25+25+1
   function tiers(list, prefix, kind, heading, title, unit) {
     const big = list.length > TIER;
     for (let t = 0; t * TIER < list.length; t++) {
@@ -211,8 +212,9 @@
       return { id: "syn-" + (i + 1), group: "syn", n: i + 1, he: g.he, members, note: g.note || "", use: Math.max(0, ...members.map(m => m.use || 0)) };
     }).filter(g => g.members.length > 1);
     groups.forEach(g => ALL.set(g.id, g));
-    for (let t = 0; t * GT < groups.length; t++) {
-      const items = groups.slice(t * GT, (t + 1) * GT), a = t * GT + 1, b = t * GT + items.length;
+    const gs = chunk(groups.length);
+    for (let t = 0; t * gs < groups.length; t++) {
+      const items = groups.slice(t * gs, (t + 1) * gs), a = t * gs + 1, b = t * gs + items.length;
       DECKS["syn-" + (t + 1)] = { key: "syn-" + (t + 1), kind: "syn", n: t + 1, unit: "קבוצות", heading: "מילים נרדפות" + (groups.length > GT ? " · " + a + "–" + b : ""),
         title: items.length + " קבוצות של מילים שונות בערבית עם אותה משמעות", items };
     }
@@ -223,8 +225,9 @@
         pair: h.pair_id ? findItem(h.pair_id) : null, pair_ar: h.pair_ar, pair_tl: h.pair_tl, pair_he: h.pair_he, use: it.use || 0, _i: it._i };
     }).filter(Boolean).sort(byUse);
     recs.forEach(r => ALL.set(r.id, r));
-    for (let t = 0; t * GT < recs.length; t++) {
-      const items = recs.slice(t * GT, (t + 1) * GT), a = t * GT + 1, b = t * GT + items.length;
+    const rs = chunk(recs.length);
+    for (let t = 0; t * rs < recs.length; t++) {
+      const items = recs.slice(t * rs, (t + 1) * rs), a = t * rs + 1, b = t * rs + items.length;
       DECKS["homo-" + (t + 1)] = { key: "homo-" + (t + 1), kind: "homo", n: t + 1, heading: "מילה אחת, כמה משמעויות" + (recs.length > GT ? " · " + a + "–" + b : ""),
         title: items.length + " מילים שיש להן יותר ממשמעות אחת, או שנבדלות ממילה אחרת רק בתנועות", items };
     }
