@@ -217,3 +217,9 @@ button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--accent);ou
 .conjtable tbody th{font-weight:600;white-space:nowrap;width:1%} .conjtable .tl{font-size:1.05rem} .conjtable .ar{font-size:.95rem;color:var(--muted)}
 .conjtable button{display:inline-flex;align-items:center;margin-top:2px;color:var(--accent)}
 .vnote{color:var(--muted);font-size:.9rem;margin:0 0 10px;line-height:1.5}
+
+/* home: the two areas (vocabulary / conjugation) above the mode row */
+.areas{display:flex;gap:10px;margin:14px 0 10px}
+.areas .area{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;padding:14px 10px;border-radius:16px;background:var(--card);box-shadow:var(--shadow);font-weight:700;font-size:1.05rem;border:2px solid transparent}
+.areas .area.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.areas .area .aic{font-size:1.2rem}

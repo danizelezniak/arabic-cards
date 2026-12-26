@@ -297,15 +297,19 @@
 
   function renderHome() {
     const st = store.settings;
-    const mode = st.mode && deckList(st.mode).length ? st.mode : "lesson";
+    // two areas: vocabulary (all the word decks, chosen by the row of mode buttons) and conjugation (its own decks)
+    const hasConj = deckList("conj").length > 0;
+    const area = hasConj && (st.area === "conj" || (!st.area && st.mode === "conj")) ? "conj" : "vocab";
+    const vocabMode = st.mode && st.mode !== "conj" && deckList(st.mode).length ? st.mode : "lesson";
+    const mode = area === "conj" ? "conj" : vocabMode;
     const MODES = [["lesson", "לפי שיעורים", "המילים לפי המפגשים בספר."],
       ["use", "הכי שמיש", "כל המילים מדורגות לפי כמה הן שימושיות בשיחה יומיומית, מהשמישה ביותר. כל חבילה 50 מילים."],
       ["sec", "לפי סקטור", "כל סקטור מסודר מהמילה השמישה ביותר לפחות שמישה."],
       ["verb", "פעלים", "רק הפעלים מכל המפגשים, מהשמיש ביותר לפחות שמיש."],
       ["syn", "נרדפות", "קבוצות של מילים שונות בערבית עם אותה משמעות. בכרטיס רואים את המשמעות בעברית ומנסים להיזכר בכל המילים."],
       ["homo", "כמה משמעויות", "מילים בערבית שיש להן יותר ממשמעות אחת, וזוגות מילים שנבדלים רק בתנועות. בכרטיס רואים את המילה ומנסים להיזכר בכל המשמעויות."],
-      ["cog", "דומה לעברית", "מילים שדומות למילה עברית: אותו שורש שמי או מילה שאולה. חבילה נפרדת לחברים כוזבים: נשמע כמו מילה עברית, אבל המשמעות אחרת."],
-      ["conj", "הטיות", "נטיית הפועל בהווה/עתיד (מפגש 10): ההסבר של המורה, טבלאות בקול המורה, תרגול לפי גוף, שלילה ו-20 משפטים לתרגול."]];
+      ["cog", "דומה לעברית", "מילים שדומות למילה עברית: אותו שורש שמי או מילה שאולה. חבילה נפרדת לחברים כוזבים: נשמע כמו מילה עברית, אבל המשמעות אחרת."]];
+    const CONJ_HINT = "נטיית הפועל בהווה/עתיד (מפגש 10): ההסבר של המורה, טבלאות בקול המורה, תרגול לפי גוף, שלילה ו-20 משפטים לתרגול.";
     const modes = MODES.filter(m => m[0] === "lesson" || deckList(m[0]).length);
     const decks = deckList(mode).sort((a, b) => mode === "sec" ? b.items.length - a.items.length : a.n - b.n);
     h(`
@@ -318,7 +322,8 @@
         <button class="chip ${st.autoplay ? "on" : ""}" data-toggle="autoplay"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> השמעה אוטומטית</button>
       </div>
       ${reviewPanel()}
-      ${modes.length > 1 ? `<div class="modes" role="tablist" aria-label="סדר המילים">${modes.map(m => `<button class="mode ${mode === m[0] ? "on" : ""}" data-mode="${m[0]}">${m[1]}</button>`).join("")}</div>
+      ${hasConj ? `<div class="areas" role="tablist" aria-label="מה מתרגלים"><button class="area ${area === "vocab" ? "on" : ""}" data-area="vocab"><span class="aic">📚</span>אוצר מילים</button><button class="area ${area === "conj" ? "on" : ""}" data-area="conj"><span class="aic">🔁</span>הטיות</button></div>` : ""}
+      ${area === "conj" ? `<p class="modehint">${esc(CONJ_HINT)}</p>` : modes.length > 1 ? `<div class="modes" role="tablist" aria-label="סדר המילים">${modes.map(m => `<button class="mode ${mode === m[0] ? "on" : ""}" data-mode="${m[0]}">${m[1]}</button>`).join("")}</div>
         <p class="modehint">${esc((modes.find(m => m[0] === mode) || MODES[0])[2])}</p>` : ""}
       <div class="lessons">${decks.map(les => {
         const s = stats(les);
@@ -332,7 +337,8 @@
       <div class="foot">הקול: ${esc(DATA.voice_label || "קול סינתטי (Azure, ניב ירדני)")}. ההתקדמות נשמרת בדפדפן הזה בלבד. <button class="chip" data-reset>איפוס ההתקדמות</button></div>`);
     $app.querySelectorAll("[data-lesson]").forEach(b => b.onclick = () => openLessonMenu(b.dataset.lesson));
     const rv = $app.querySelector("[data-review]"); if (rv) rv.onclick = () => startLesson("review", "all");
-    $app.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { store.settings.mode = b.dataset.mode; save(); render(); });
+    $app.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { store.settings.mode = b.dataset.mode; store.settings.area = "vocab"; save(); render(); });
+    $app.querySelectorAll("[data-area]").forEach(b => b.onclick = () => { store.settings.area = b.dataset.area; save(); render(); });
     $app.querySelectorAll("[data-set]").forEach(b => b.onclick = () => { store.settings[b.dataset.set] = b.dataset.val; save(); render(); });
     $app.querySelectorAll("[data-toggle]").forEach(b => b.onclick = () => { store.settings[b.dataset.toggle] = !store.settings[b.dataset.toggle]; save(); render(); });
     const r = $app.querySelector("[data-reset]"); if (r) r.onclick = () => { if (r.dataset.armed) { store.status = {}; store.srs = {}; if (DECKS) DECKS.review = null; save(); render(); toast("ההתקדמות אופסה"); } else { r.dataset.armed = "1"; r.textContent = "בטוח? לחצו שוב לאיפוס"; } };
