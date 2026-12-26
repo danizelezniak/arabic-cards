@@ -195,17 +195,18 @@
   }
   // ---------- decks of the conjugation lesson (vocab.conj, flashcards_conj.py) ----------
   function buildConjDecks() {
+    // one topic per lesson (DATA.conj[i]); every deck carries topic = the lesson number, the home screen shows one topic at a time
     (DATA.conj || []).forEach(L => {
-      const allForms = [];
-      DECKS["conj-guide-" + L.n] = { key: "conj-guide-" + L.n, kind: "conj", n: 0, badge: "📖", heading: "איך זה עובד ואיך מתרגלים", title: "ההסבר של המורה, הכללים מהספר (עמ׳ " + L.pages + ") וסדר התרגול המומלץ", items: [], guide: L, unit: "" };
+      const allForms = [], T = L.n;
+      DECKS["conj-guide-" + L.n] = { key: "conj-guide-" + L.n, kind: "conj", topic: T, n: 0, badge: "📖", heading: "איך זה עובד ואיך מתרגלים", title: (L.topic || L.title) + " · ההסבר של המורה, הכללים מהספר (עמ׳ " + L.pages + ") וסדר התרגול המומלץ", items: [], guide: L, unit: "" };
       L.verbs.forEach((v, i) => {
         v.items.forEach(it => { ALL.set(it.id, it); allForms.push(it); });
-        DECKS["conj-v-" + v.key] = { key: "conj-v-" + v.key, kind: "conj", n: i + 1, heading: "נטיית " + v.tl + " – " + v.he, title: v.items.length + " צורות: 8 גופים, בלי ב׳ ועם ב׳ · משקל " + v.pattern, items: v.items, unit: "צורות", verb: v, ordered: true };
+        DECKS["conj-v-" + L.n + "-" + v.key] = { key: "conj-v-" + L.n + "-" + v.key, kind: "conj", topic: T, n: i + 1, heading: "נטיית " + v.tl + " – " + v.he, title: v.items.length + " צורות: 8 גופים, בלי ב׳ ועם ב׳ · משקל " + v.pattern, items: v.items, unit: "צורות", verb: v, ordered: true };
       });
-      DECKS["conj-mix-" + L.n] = { key: "conj-mix-" + L.n, kind: "conj", n: L.verbs.length + 1, badge: "⇄", heading: "ערבוב כל הפעלים", title: allForms.length + " צורות מכל הפעלים בסדר אקראי – הבדיקה האמיתית", items: allForms, unit: "צורות", always_shuffle: true };
-      if (L.negation && L.negation.items.length) { L.negation.items.forEach(it => ALL.set(it.id, it)); DECKS["conj-neg-" + L.n] = { key: "conj-neg-" + L.n, kind: "conj", n: L.verbs.length + 2, badge: "✗", heading: "שלילה", title: L.negation.rule, items: L.negation.items, unit: "צורות" }; }
+      DECKS["conj-mix-" + L.n] = { key: "conj-mix-" + L.n, kind: "conj", topic: T, n: L.verbs.length + 1, badge: "⇄", heading: "ערבוב כל הפעלים", title: allForms.length + " צורות מכל הפעלים בסדר אקראי – הבדיקה האמיתית", items: allForms, unit: "צורות", always_shuffle: true };
+      if (L.negation && L.negation.items.length) { L.negation.items.forEach(it => ALL.set(it.id, it)); DECKS["conj-neg-" + L.n] = { key: "conj-neg-" + L.n, kind: "conj", topic: T, n: L.verbs.length + 2, badge: "✗", heading: "שלילה", title: L.negation.rule, items: L.negation.items, unit: "צורות" }; }
       L.sentences.forEach(it => ALL.set(it.id, it));
-      DECKS["conj-sent-" + L.n] = { key: "conj-sent-" + L.n, kind: "conj", n: L.verbs.length + 3, badge: "💬", heading: "משפטים לתרגול", title: L.sentences.length + " משפטים מהספר (עמ׳ 157–159) בקול המורה: הווה/עתיד עם ב׳ + שלילה", items: L.sentences, unit: "משפטים" };
+      DECKS["conj-sent-" + L.n] = { key: "conj-sent-" + L.n, kind: "conj", topic: T, n: L.verbs.length + 3, badge: "💬", heading: "משפטים לתרגול", title: L.sentences.length + " משפטים מהספר (עמ׳ " + L.pages + ") בקול המורה", items: L.sentences, unit: "משפטים" };
     });
   }
   // ---------- decks built from word relations (vocab.links, flashcards_links.py) ----------
@@ -309,9 +310,10 @@
       ["syn", "נרדפות", "קבוצות של מילים שונות בערבית עם אותה משמעות. בכרטיס רואים את המשמעות בעברית ומנסים להיזכר בכל המילים."],
       ["homo", "כמה משמעויות", "מילים בערבית שיש להן יותר ממשמעות אחת, וזוגות מילים שנבדלים רק בתנועות. בכרטיס רואים את המילה ומנסים להיזכר בכל המשמעויות."],
       ["cog", "דומה לעברית", "מילים שדומות למילה עברית: אותו שורש שמי או מילה שאולה. חבילה נפרדת לחברים כוזבים: נשמע כמו מילה עברית, אבל המשמעות אחרת."]];
-    const CONJ_HINT = "נטיית הפועל בהווה/עתיד (מפגש 10): ההסבר של המורה, טבלאות בקול המורה, תרגול לפי גוף, שלילה ו-20 משפטים לתרגול.";
+    const topics = (DATA.conj || []);
+    const topic = topics.find(L => String(L.n) === String(st.conjTopic)) || topics[0] || null;
     const modes = MODES.filter(m => m[0] === "lesson" || deckList(m[0]).length);
-    const decks = deckList(mode).sort((a, b) => mode === "sec" ? b.items.length - a.items.length : a.n - b.n);
+    const decks = (area === "conj" ? deckList("conj").filter(d => topic && d.topic === topic.n) : deckList(mode)).sort((a, b) => mode === "sec" ? b.items.length - a.items.length : a.n - b.n);
     h(`
       <div class="hero"><h1>כרטיסיות ערבית מדוברת</h1>
       <p>אוצר המילים של «לדבר בגובה העיניים» – חלק א׳, לפי מפגש. רואים מילה, נזכרים, הופכים, ומסמנים.</p></div>
@@ -323,7 +325,8 @@
       </div>
       ${reviewPanel()}
       ${hasConj ? `<div class="areas" role="tablist" aria-label="מה מתרגלים"><button class="area ${area === "vocab" ? "on" : ""}" data-area="vocab"><span class="aic">📚</span>אוצר מילים</button><button class="area ${area === "conj" ? "on" : ""}" data-area="conj"><span class="aic">🔁</span>הטיות</button></div>` : ""}
-      ${area === "conj" ? `<p class="modehint">${esc(CONJ_HINT)}</p>` : modes.length > 1 ? `<div class="modes" role="tablist" aria-label="סדר המילים">${modes.map(m => `<button class="mode ${mode === m[0] ? "on" : ""}" data-mode="${m[0]}">${m[1]}</button>`).join("")}</div>
+      ${area === "conj" ? `<div class="modes" role="tablist" aria-label="נושא ההטיה">${topics.map(L => `<button class="mode topic ${topic && L.n === topic.n ? "on" : ""}" data-topic="${L.n}">${esc(L.topic || L.title)}<small>מפגש ${L.n}</small></button>`).join("")}</div>
+        <p class="modehint">${esc(topic ? topic.hint || topic.title : "")}</p>` : modes.length > 1 ? `<div class="modes" role="tablist" aria-label="סדר המילים">${modes.map(m => `<button class="mode ${mode === m[0] ? "on" : ""}" data-mode="${m[0]}">${m[1]}</button>`).join("")}</div>
         <p class="modehint">${esc((modes.find(m => m[0] === mode) || MODES[0])[2])}</p>` : ""}
       <div class="lessons">${decks.map(les => {
         const s = stats(les);
@@ -339,6 +342,7 @@
     const rv = $app.querySelector("[data-review]"); if (rv) rv.onclick = () => startLesson("review", "all");
     $app.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { store.settings.mode = b.dataset.mode; store.settings.area = "vocab"; save(); render(); });
     $app.querySelectorAll("[data-area]").forEach(b => b.onclick = () => { store.settings.area = b.dataset.area; save(); render(); });
+    $app.querySelectorAll("[data-topic]").forEach(b => b.onclick = () => { store.settings.conjTopic = b.dataset.topic; save(); render(); });
     $app.querySelectorAll("[data-set]").forEach(b => b.onclick = () => { store.settings[b.dataset.set] = b.dataset.val; save(); render(); });
     $app.querySelectorAll("[data-toggle]").forEach(b => b.onclick = () => { store.settings[b.dataset.toggle] = !store.settings[b.dataset.toggle]; save(); render(); });
     const r = $app.querySelector("[data-reset]"); if (r) r.onclick = () => { if (r.dataset.armed) { store.status = {}; store.srs = {}; if (DECKS) DECKS.review = null; save(); render(); toast("ההתקדמות אופסה"); } else { r.dataset.armed = "1"; r.textContent = "בטוח? לחצו שוב לאיפוס"; } };
@@ -380,13 +384,13 @@
     const L = les.guide;
     h(`
       <div class="top"><button class="iconbtn" data-back aria-label="חזרה"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-      <div style="flex:1;min-width:0"><h1>${esc(les.heading)}</h1><div class="sub">מפגש ${L.n} · ${esc(L.title)}</div></div></div>
+      <div style="flex:1;min-width:0"><h1>${esc(L.topic || L.title)}</h1><div class="sub">מפגש ${L.n} · ${esc(les.heading)}</div></div></div>
       <div class="guide">${L.guide.map(b => `<section class="gblock ${b.proverb ? "proverb" : ""}" id="g-${esc(b.id)}"><h2>${esc(b.title)}</h2>
         ${(b.text || []).map((t, i) => `<p class="${b.proverb && i === 0 ? "tl big" : ""}">${esc(t)}</p>`).join("")}
         ${b.steps ? `<ol class="steps">${b.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}
         ${(b.audio || []).map((a, i) => `<button class="gaudio" data-gplay="${esc(b.id)}:${i}">${SPK} ${esc(a.label)}</button>`).join("")}
         </section>`).join("")}
-      <div class="stack"><button class="primary" data-go="conj-v-${esc(L.verbs[0].key)}">להתחיל: נטיית ${esc(L.verbs[0].tl)}</button></div></div>`);
+      <div class="stack"><button class="primary" data-go="conj-v-${L.n}-${esc(L.verbs[0].key)}">להתחיל: נטיית ${esc(L.verbs[0].tl)}</button></div></div>`);
     $app.querySelector("[data-back]").onclick = () => go("home");
     $app.querySelectorAll("[data-gplay]").forEach(b => b.onclick = () => { const [id, i] = b.dataset.gplay.split(":"); const blk = L.guide.find(x => x.id === id); play(blk.audio[+i], false, b); });
     $app.querySelectorAll("[data-go]").forEach(b => b.onclick = () => openLessonMenu(b.dataset.go));
