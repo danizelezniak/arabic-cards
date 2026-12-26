@@ -8,11 +8,48 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Hebrew:wght@400;500;700&family=Noto+Naskh+Arabic:wght@400;600&display=swap" rel="stylesheet">
-<link rel="icon" href="data:,">
+<meta name="theme-color" content="#1f6f5f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ערבית">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="app" aria-live="polite"></div>
 <script src="app.js"></script>
+<script>
+/* offline support: register the service worker (not in the single-file build, not on file://) */
+(function () {
+  if (window.__FC_DATA || !("serviceWorker" in navigator) || !/^https?:$/.test(location.protocol)) return;
+  var badge = null, hideT = null;
+  function show(text, cls, ms) {
+    if (!badge) { badge = document.createElement("div"); badge.id = "offline-badge"; document.body.appendChild(badge); }
+    badge.textContent = text; badge.className = cls || "";
+    clearTimeout(hideT); if (ms) hideT = setTimeout(function () { if (badge) { badge.remove(); badge = null; } }, ms);
+  }
+  navigator.serviceWorker.addEventListener("message", function (e) {
+    var d = e.data || {};
+    if (d.type === "fc-progress") show("מוריד את הכרטיסיות והשמע לשימוש בלי אינטרנט… " + d.done + "/" + d.total, "busy");
+    else if (d.type === "fc-ready") show("✓ הכרטיסיות והשמע שמורים בטלפון – עובד גם בלי אינטרנט", "ok", 8000);
+    else if (d.type === "fc-status") {
+      if (!navigator.onLine) show(d.shell && d.cached === d.total ? "✈ אין אינטרנט – עובד מהזיכרון של הטלפון" : "✈ אין אינטרנט – חלק מהשמע לא נשמר (" + d.cached + "/" + d.total + ")", d.cached === d.total ? "ok" : "warn", 8000);
+    }
+  });
+  navigator.serviceWorker.register("./sw.js").then(function (reg) {
+    function watch(sw) {
+      if (!sw) return;
+      sw.addEventListener("statechange", function () {
+        if (sw.state === "redundant" && !navigator.serviceWorker.controller) show("השמירה לשימוש בלי אינטרנט לא הושלמה – פתח שוב את הדף כשיש אינטרנט", "warn", 12000);
+      });
+    }
+    watch(reg.installing); reg.addEventListener("updatefound", function () { watch(reg.installing); });
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: "fc-status" });
+  }).catch(function () { });
+  window.addEventListener("offline", function () { if (navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ type: "fc-status" }); });
+})();
+</script>
 </body>
 </html>
