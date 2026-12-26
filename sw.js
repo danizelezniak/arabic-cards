@@ -3,7 +3,7 @@
    - audio sprites (audio/*.mp3, list taken from vocab.json): cache first, Range requests served from the cache
    - Google Fonts: cached after first use, page falls back to system fonts if never cached
    Bump SW_VERSION only when this file's logic changes; content updates need no bump. */
-const SW_VERSION = "2026-12-26b";
+const SW_VERSION = "2026-12-26c";
 const SHELL = "fc-shell-v1";
 const MEDIA = "fc-media-v1";
 const FONTS = "fc-fonts-v2";
