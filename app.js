@@ -203,6 +203,24 @@
         v.items.forEach(it => { ALL.set(it.id, it); allForms.push(it); });
         DECKS["conj-v-" + L.n + "-" + v.key] = { key: "conj-v-" + L.n + "-" + v.key, kind: "conj", topic: T, n: i + 1, heading: v.heading || ("נטיית " + v.tl + " – " + v.he), title: v.subtitle || (v.items.length + " צורות: 8 גופים, בלי ב׳ ועם ב׳ · משקל " + v.pattern), items: v.items, unit: "צורות", verb: v, ordered: true };
       });
+      // "here is a verb, conjugate it" (Dani, 26.12.2026): one exercise per verb and conjugation type; the wide subject × object
+      // table gives one exercise per subject. The learner says every form aloud, flips, and checks against the table with audio.
+      const drills = [];
+      L.verbs.filter(v => v.key !== "ex").forEach(v => {
+        const KINDS = v.kinds || L.kinds, PERSONS = v.persons || L.persons;
+        const kindKeys = Object.keys(KINDS).filter(k => v.items.some(it => it.kind === k));
+        const grouped = v.layout === "grouped" || kindKeys.length > 3;
+        const groups = grouped
+          ? PERSONS.map(p => ({ key: p.p, title: p.he + " " + p.tl, hint: "לכל המושאים", items: v.items.filter(it => it.p === p.p), labels: it => it.kind_label }))
+          : kindKeys.map(k => ({ key: k, title: KINDS[k].label, hint: KINDS[k].hint || "", items: v.items.filter(it => it.kind === k), labels: it => it.person_he }));
+        groups.filter(g => g.items.length >= 3).forEach(g => {
+          const it = { id: "c" + L.n + "-drill-" + v.key + "-" + g.key, group: "conj", ctype: "drill", n: drills.length + 1, verb: v.key, verb_tl: v.tl, verb_he: v.he, verb_ar: v.ar || "", inf_he: v.inf_he,
+            heading: v.heading || ("נטיית " + v.tl), sub: g.title, hint: g.hint, he: v.tl + " – " + v.he, tl: v.tl, ar: "", conf: v.conf || "high",
+            forms: g.items.map(x => x.id), prompts: g.items.map(g.labels), rowLabel: g.labels, audio: null, teacher: null };
+          drills.push(it); ALL.set(it.id, it);
+        });
+      });
+      if (drills.length) DECKS["conj-drill-" + L.n] = { key: "conj-drill-" + L.n, kind: "conj", topic: T, n: L.verbs.length + 0.5, badge: "✍", heading: "תרגיל: הנה פועל – הטו אותו", title: drills.length + " תרגילים: בכל אחד פועל אחד וסוג נטייה אחד. אומרים בקול את כל הצורות, הופכים ובודקים מול הטבלה עם השמע", items: drills, unit: "תרגילים" };
       DECKS["conj-mix-" + L.n] = { key: "conj-mix-" + L.n, kind: "conj", topic: T, n: L.verbs.length + 1, badge: "⇄", heading: L.mix_title || "ערבוב כל הפעלים", title: allForms.length + " צורות מכל הטבלאות בסדר אקראי – הבדיקה האמיתית", items: allForms, unit: "צורות", always_shuffle: true };
       if (L.negation && L.negation.items.length) { L.negation.items.forEach(it => ALL.set(it.id, it)); DECKS["conj-neg-" + L.n] = { key: "conj-neg-" + L.n, kind: "conj", topic: T, n: L.verbs.length + 2, badge: "✗", heading: "שלילה", title: L.negation.rule, items: L.negation.items, unit: "צורות" }; }
       if (L.sentences && L.sentences.length) { L.sentences.forEach(it => ALL.set(it.id, it));
@@ -367,7 +385,7 @@
   function openLessonMenu(n) {
     const les = lesson(n); if (!les) { go("home"); return; } n = les.key; const s = stats(les);
     if (les.guide) { renderGuide(les); return; }
-    const unitAll = les.unit === "קבוצות" ? "כל הקבוצות" : les.unit === "צורות" ? "כל הצורות" : les.unit === "משפטים" ? "כל המשפטים" : "כל המילים";
+    const unitAll = les.unit === "קבוצות" ? "כל הקבוצות" : les.unit === "צורות" ? "כל הצורות" : les.unit === "משפטים" ? "כל המשפטים" : les.unit === "תרגילים" ? "כל התרגילים" : "כל המילים";
     h(`
       <div class="top"><button class="iconbtn" data-back aria-label="חזרה"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <div style="flex:1;min-width:0"><h1>${esc(les.heading)}</h1><div class="sub">${esc(les.title)}</div></div></div>
@@ -376,7 +394,7 @@
         <div class="stack">
           <button class="primary" data-start="all">תרגול ${unitAll}</button>
           <button data-start="unknown" ${s.ok === s.total ? "disabled" : ""}>רק מה שעוד לא ידעתי (${s.total - s.ok})</button>
-          <button data-list>${les.verb ? "טבלת הנטייה עם שמע" : les.unit === "משפטים" ? "כל המשפטים עם שמע" : "רשימת המילים עם שמע"}</button>
+          <button data-list>${les.verb ? "טבלת הנטייה עם שמע" : les.unit === "משפטים" ? "כל המשפטים עם שמע" : les.unit === "תרגילים" ? "רשימת התרגילים" : "רשימת המילים עם שמע"}</button>
         </div></div>`);
     $app.querySelector("[data-back]").onclick = () => go("home");
     $app.querySelectorAll("[data-start]").forEach(b => b.onclick = () => startLesson(n, b.dataset.start));
@@ -570,6 +588,15 @@
         return { label: it.label || "משפט לתרגול", front: `${it.speaker ? `<div class="spk">${esc(it.speaker)}</div>` : ""}<div class="he sent">${esc(it.he)}</div><div class="flipnote">${it.label ? "איך אומרים את זה בערבית? ואז השוו למורה" : "אמרו את המשפט בערבית, ואז השוו למורה"}</div>`,
           back: `<div class="tl sent">${esc(it.tl)}</div>${it.ar ? `<div class="ar" lang="ar">${esc(it.ar)}</div>` : ""}<div class="he small">${esc(it.he)}</div>${it.note ? `<div class="gnote">${esc(it.note)}</div>` : ""}${soundRow(it)}${it.teacher_he ? `<div class="sound"><button data-play="he" aria-label="התרגום בקול המורה">${SPK} התרגום בקול המורה</button></div>` : ""}`, doubt: "" };
       }
+      if (it.ctype === "drill") {
+        const forms = it.forms.map(id => findItem(id)).filter(Boolean);
+        const front = `<div class="he">${esc(it.verb_tl)}</div><div class="vinf">${esc(it.verb_he)}${it.verb_ar ? ` · <span class="ar" lang="ar">${esc(it.verb_ar)}</span>` : ""}</div>
+          <div class="dask">הטו: <b>${esc(it.sub)}</b>${it.hint ? `<div class="muted">${esc(it.hint)}</div>` : ""}</div>
+          <div class="dprompts">${it.prompts.map(x => `<span>${esc(x)}</span>`).join("")}</div>
+          <div class="flipnote">אמרו בקול את כל ${forms.length} הצורות, ואז הפכו ובדקו</div>`;
+        const back = `<div class="dhead">${esc(it.verb_tl)} · ${esc(it.sub)}</div><div class="drows">${forms.map(f => `<div class="drow"><span class="dp">${esc(it.rowLabel(f))}</span><span class="dtl">${esc(f.tl)}</span><span class="ar" lang="ar">${esc(f.ar)}</span>${trackFor(f) ? `<button data-play="normal" data-pid="${esc(f.id)}" aria-label="השמעה" title="${trackFor(f) === f.teacher ? "קול המורה" : "קול מחשב"}">${SPK}</button>` : "<span></span>"}</div>`).join("")}</div>`;
+        return { label: "תרגיל נטייה", front, back, doubt: it.conf !== "high" ? `<div class="doubt">⚠ חלק מהצורות נכתבו לפי ההקלטה בלבד</div>` : "" };
+      }
       const badge = `<span class="fbadge ${esc(it.kind)}">${esc(it.kind_label)}</span>`;
       const who = it.full ? `<div class="he">${esc(it.he)}</div><div class="vinf">${esc(it.person_he)} <span class="ptl">${esc(it.person_tl)}</span> · ${esc(it.inf_he)} <b>${esc(it.verb_tl)}</b></div>`
         : `<div class="he">${esc(it.person_he)} <span class="ptl">${esc(it.person_tl)}</span></div><div class="vinf">${esc(it.inf_he)} <b>${esc(it.verb_tl)}</b></div>`;
@@ -671,6 +698,7 @@
     const num = `<div class="n">${les.kind === "lesson" ? esc(it.n) : i + 1}<div class="st ${store.status[it.id] || ""}"></div></div>`;
     if (it.group === "syn") return `<div class="word grpw">${num}<div class="w"><div class="he big">${esc(it.he)}</div>${it.members.map(m => `<div class="gm"><span class="tl">${esc(m.tl)}</span> <span class="ar" lang="ar">${esc(m.ar)}</span> ${spkBtn(m)}</div>`).join("")}${it.note ? `<div class="gnote">${esc(it.note)}</div>` : ""}</div><span></span></div>`;
     if (it.group === "conj") {
+      if (it.ctype === "drill") return `<div class="word">${num}<div class="w"><div class="tl">${esc(it.verb_tl)} · ${esc(it.sub)}</div><div class="he">${esc(it.verb_he)} · ${it.forms.length} צורות</div></div><span></span></div>`;
       if (it.ctype === "sent") return `<div class="word">${num}<div class="w">${it.speaker ? `<div class="spk">${esc(it.speaker)}</div>` : ""}<div class="tl sent">${esc(it.tl)}</div><div class="he">${esc(it.he)}</div></div>${spkBtn(it)}</div>`;
       return `<div class="word">${num}<div class="w"><div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div><div class="he">${esc(it.he)} · <span class="fbadge ${esc(it.kind)}">${esc(it.kind_label)}</span>${it.alt ? " · " + esc(it.alt) : ""}</div></div>${spkBtn(it)}</div>`;
     }

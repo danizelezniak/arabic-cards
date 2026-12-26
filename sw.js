@@ -3,10 +3,10 @@
    - audio sprites (audio/*.mp3, list taken from vocab.json): cache first, Range requests served from the cache
    - Google Fonts: cached after first use, page falls back to system fonts if never cached
    Bump SW_VERSION only when this file's logic changes; content updates need no bump. */
-const SW_VERSION = "2026-12-26a";
+const SW_VERSION = "2026-12-26b";
 const SHELL = "fc-shell-v1";
 const MEDIA = "fc-media-v1";
-const FONTS = "fc-fonts-v1";
+const FONTS = "fc-fonts-v2";
 const SHELL_FILES = ["./", "./index.html", "./app.js", "./style.css", "./vocab.json", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 const NET_TIMEOUT_MS = 4000;
 
@@ -58,7 +58,7 @@ async function precache() {
 }
 
 /* best effort: the Google Fonts CSS and the font files it names (same UA as the page, so the same URLs) */
-const FONTS_CSS = "https://fonts.googleapis.com/css2?family=Noto+Sans+Hebrew:wght@400;500;700&family=Noto+Naskh+Arabic:wght@400;600&display=swap";
+const FONTS_CSS = "https://fonts.googleapis.com/css2?family=Noto+Sans+Hebrew:wght@400;500;700&family=Frank+Ruhl+Libre:wght@700&family=Amiri:wght@400;700&family=Noto+Naskh+Arabic:wght@400;600&display=swap";
 async function precacheFonts() {
   try {
     const cache = await caches.open(FONTS);
