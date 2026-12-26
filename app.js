@@ -210,7 +210,9 @@
       if (L.dialog && L.dialog.length) { L.dialog.forEach(it => ALL.set(it.id, it));
         DECKS["conj-dlg-" + L.n] = { key: "conj-dlg-" + L.n, kind: "conj", topic: T, n: L.verbs.length + 4, badge: "🗣", heading: L.dialog_title || "דו־שיח", title: L.dialog.length + " שורות של הדו־שיח מהספר, כל שורה בערבית ואז בעברית, בקול המורה", items: L.dialog, unit: "משפטים", ordered: true }; }
       (L.extras || []).forEach((x, i) => { x.items.forEach(it => ALL.set(it.id, it));
-        DECKS["conj-x-" + L.n + "-" + x.key] = { key: "conj-x-" + L.n + "-" + x.key, kind: "conj", topic: T, n: L.verbs.length + 5 + i, badge: x.badge || "•", heading: x.heading, title: x.title || "", items: x.items, unit: x.unit || "משפטים", ordered: !!x.ordered }; });
+        DECKS["conj-x-" + L.n + "-" + x.key] = { key: "conj-x-" + L.n + "-" + x.key, kind: "conj", topic: T, n: L.verbs.length + 5 + i, badge: x.badge || "•", heading: x.heading, title: x.title || "", items: x.items, unit: x.unit || "משפטים", ordered: !!x.ordered };
+        // the question words also get their own section under the vocabulary area (Dani, 26.12.2026)
+        if (x.key === "qwords") DECKS["qw-" + L.n] = { key: "qw-" + L.n, kind: "qw", n: L.n, heading: "מילות שאלה · מפגש " + L.n, title: x.items.length + " מילות שאלה עם הדוגמאות מהספר (עמ׳ " + L.pages.split("–")[0] + " ואילך) · המורה אומרת את המילה, את הדוגמאות ואת העברית", items: x.items, unit: "מילים", ordered: true }; });
     });
   }
   // ---------- decks built from word relations (vocab.links, flashcards_links.py) ----------
@@ -311,6 +313,7 @@
       ["use", "הכי שמיש", "כל המילים מדורגות לפי כמה הן שימושיות בשיחה יומיומית, מהשמישה ביותר. כל חבילה 50 מילים."],
       ["sec", "לפי סקטור", "כל סקטור מסודר מהמילה השמישה ביותר לפחות שמישה."],
       ["verb", "פעלים", "רק הפעלים מכל המפגשים, מהשמיש ביותר לפחות שמיש."],
+      ["qw", "מילות שאלה", "מילות השאלה לפי מפגש, עם הדוגמאות מהספר ובקול המורה: מה, למה, כמה, איזה, איך, מתי, מי, איפה, לאן…"],
       ["syn", "נרדפות", "קבוצות של מילים שונות בערבית עם אותה משמעות. בכרטיס רואים את המשמעות בעברית ומנסים להיזכר בכל המילים."],
       ["homo", "כמה משמעויות", "מילים בערבית שיש להן יותר ממשמעות אחת, וזוגות מילים שנבדלים רק בתנועות. בכרטיס רואים את המילה ומנסים להיזכר בכל המשמעויות."],
       ["cog", "דומה לעברית", "מילים שדומות למילה עברית: אותו שורש שמי או מילה שאולה. חבילה נפרדת לחברים כוזבים: נשמע כמו מילה עברית, אבל המשמעות אחרת."]];
@@ -696,14 +699,14 @@
         if (S.screen === "menu") { openLessonMenu(S.lesson); return; }
         if (S.screen === "cards" && !currentItem()) S.screen = "home";
       } else {
-        const m = /^#((?:lesson|use|verb|syn|homo|cog)-\d+|sec-[a-z]+|cog-false|review|conj-[a-z0-9-]+)$/.exec(location.hash);
+        const m = /^#((?:lesson|use|verb|qw|syn|homo|cog)-\d+|sec-[a-z]+|cog-false|review|conj-[a-z0-9-]+)$/.exec(location.hash);
         if (m && lesson(m[1])) { openLessonMenu(m[1]); return; }
       }
       render();
     }).catch(() => { $app.innerHTML = '<p>לא הצלחתי לטעון את רשימת המילים (vocab.json).</p>'; });
   }
   addEventListener("hashchange", () => {
-    const m = /^#((?:lesson|use|verb|syn|homo|cog)-\d+|sec-[a-z]+|cog-false|review|conj-[a-z0-9-]+)$/.exec(location.hash);
+    const m = /^#((?:lesson|use|verb|qw|syn|homo|cog)-\d+|sec-[a-z]+|cog-false|review|conj-[a-z0-9-]+)$/.exec(location.hash);
     if (m && lesson(m[1]) && S.lesson !== m[1]) openLessonMenu(m[1]);
     else if (!location.hash && S.screen !== "home") go("home");
   });
