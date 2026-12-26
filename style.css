@@ -197,3 +197,23 @@ button:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--accent);ou
 #offline-badge.ok{background:var(--ok-bg);color:var(--ok)}
 #offline-badge.warn{background:var(--warn-bg);color:var(--warn)}
 #offline-badge.busy{color:var(--muted)}
+
+/* conjugation lesson (הטיות) */
+.fbadge{display:inline-block;margin:6px 0 2px;padding:3px 10px;border-radius:999px;font-size:.85rem;background:var(--line);color:var(--ink)}
+.fbadge.b{background:var(--ok-bg);color:var(--ok)} .fbadge.bare{background:var(--warn-bg);color:var(--warn)} .fbadge.m{background:var(--no-bg);color:var(--no)} .fbadge.neg{background:var(--no-bg);color:var(--no)}
+.card .vinf{color:var(--muted);margin-top:2px} .ptl{color:var(--muted);font-size:.8em;font-weight:400} .card .pos{margin-top:10px} .card .alt2{margin:6px 0}
+.muted{color:var(--muted);font-size:.85em}
+.card .he.sent{font-size:1.2rem;line-height:1.5} .tl.sent{font-size:1.15rem;line-height:1.6}
+.num.conj{background:var(--accent);color:var(--accent-ink)}
+.guide .gblock{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 16px;margin-bottom:12px}
+.guide h2{font-size:1.1rem;margin:0 0 8px} .guide p{margin:6px 0;line-height:1.5} .guide .tl.big{font-size:1.3rem;font-weight:700}
+.guide .steps{padding-inline-start:22px;margin:6px 0} .guide .steps li{margin:8px 0;line-height:1.5}
+.guide .proverb{border:1px solid var(--accent)}
+.gaudio{display:inline-flex;align-items:center;gap:6px;margin:8px 0 0 6px;padding:8px 12px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:.92rem}
+.gaudio.playing{opacity:.7}
+.conjtable{width:100%;border-collapse:collapse;background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden;font-size:.95rem}
+.conjtable th,.conjtable td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+.conjtable thead th{color:var(--muted);font-weight:500;font-size:.85rem}
+.conjtable tbody th{font-weight:600;white-space:nowrap;width:1%} .conjtable .tl{font-size:1.05rem} .conjtable .ar{font-size:.95rem;color:var(--muted)}
+.conjtable button{display:inline-flex;align-items:center;margin-top:2px;color:var(--accent)}
+.vnote{color:var(--muted);font-size:.9rem;margin:0 0 10px;line-height:1.5}

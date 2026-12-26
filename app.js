@@ -191,6 +191,22 @@
     }
     ALL = new Map(all.map(it => [it.id, it]));
     buildLinkDecks(all);
+    buildConjDecks();
+  }
+  // ---------- decks of the conjugation lesson (vocab.conj, flashcards_conj.py) ----------
+  function buildConjDecks() {
+    (DATA.conj || []).forEach(L => {
+      const allForms = [];
+      DECKS["conj-guide-" + L.n] = { key: "conj-guide-" + L.n, kind: "conj", n: 0, badge: "📖", heading: "איך זה עובד ואיך מתרגלים", title: "ההסבר של המורה, הכללים מהספר (עמ׳ " + L.pages + ") וסדר התרגול המומלץ", items: [], guide: L, unit: "" };
+      L.verbs.forEach((v, i) => {
+        v.items.forEach(it => { ALL.set(it.id, it); allForms.push(it); });
+        DECKS["conj-v-" + v.key] = { key: "conj-v-" + v.key, kind: "conj", n: i + 1, heading: "נטיית " + v.tl + " – " + v.he, title: v.items.length + " צורות: 8 גופים, בלי ב׳ ועם ב׳ · משקל " + v.pattern, items: v.items, unit: "צורות", verb: v, ordered: true };
+      });
+      DECKS["conj-mix-" + L.n] = { key: "conj-mix-" + L.n, kind: "conj", n: L.verbs.length + 1, badge: "⇄", heading: "ערבוב כל הפעלים", title: allForms.length + " צורות מכל הפעלים בסדר אקראי – הבדיקה האמיתית", items: allForms, unit: "צורות", always_shuffle: true };
+      if (L.negation && L.negation.items.length) { L.negation.items.forEach(it => ALL.set(it.id, it)); DECKS["conj-neg-" + L.n] = { key: "conj-neg-" + L.n, kind: "conj", n: L.verbs.length + 2, badge: "✗", heading: "שלילה", title: L.negation.rule, items: L.negation.items, unit: "צורות" }; }
+      L.sentences.forEach(it => ALL.set(it.id, it));
+      DECKS["conj-sent-" + L.n] = { key: "conj-sent-" + L.n, kind: "conj", n: L.verbs.length + 3, badge: "💬", heading: "משפטים לתרגול", title: L.sentences.length + " משפטים מהספר (עמ׳ 157–159) בקול המורה: הווה/עתיד עם ב׳ + שלילה", items: L.sentences, unit: "משפטים" };
+    });
   }
   // ---------- decks built from word relations (vocab.links, flashcards_links.py) ----------
   const GT = 25;                         // groups per deck
@@ -265,7 +281,7 @@
     if (filter === "unknown") items = items.filter(it => store.status[it.id] !== "known");
     if (!items.length) { toast(les.kind === "review" ? "אין מילים לחזרה היום" : "אין כאן מילים לתרגול"); if (!les.items.length) return; items = les.items; filter = "all"; }
     let order = items.map(it => it.id);
-    if (store.settings.shuffle && les.kind === "lesson" || les.kind === "review") order = shuffled(order);
+    if ((store.settings.shuffle && (les.kind === "lesson" || (les.kind === "conj" && !les.ordered))) || les.kind === "review" || les.always_shuffle) order = shuffled(order);
     go("cards", { lesson: n, order, idx: 0, revealed: false, filter, round: { ok: 0, no: 0 }, again: {}, view: "cards" });
   }
 
@@ -288,7 +304,8 @@
       ["verb", "פעלים", "רק הפעלים מכל המפגשים, מהשמיש ביותר לפחות שמיש."],
       ["syn", "נרדפות", "קבוצות של מילים שונות בערבית עם אותה משמעות. בכרטיס רואים את המשמעות בעברית ומנסים להיזכר בכל המילים."],
       ["homo", "כמה משמעויות", "מילים בערבית שיש להן יותר ממשמעות אחת, וזוגות מילים שנבדלים רק בתנועות. בכרטיס רואים את המילה ומנסים להיזכר בכל המשמעויות."],
-      ["cog", "דומה לעברית", "מילים שדומות למילה עברית: אותו שורש שמי או מילה שאולה. חבילה נפרדת לחברים כוזבים: נשמע כמו מילה עברית, אבל המשמעות אחרת."]];
+      ["cog", "דומה לעברית", "מילים שדומות למילה עברית: אותו שורש שמי או מילה שאולה. חבילה נפרדת לחברים כוזבים: נשמע כמו מילה עברית, אבל המשמעות אחרת."],
+      ["conj", "הטיות", "נטיית הפועל בהווה/עתיד (מפגש 10): ההסבר של המורה, טבלאות בקול המורה, תרגול לפי גוף, שלילה ו-20 משפטים לתרגול."]];
     const modes = MODES.filter(m => m[0] === "lesson" || deckList(m[0]).length);
     const decks = deckList(mode).sort((a, b) => mode === "sec" ? b.items.length - a.items.length : a.n - b.n);
     h(`
@@ -308,8 +325,8 @@
         return `<button class="lesson" data-lesson="${esc(les.key)}">
           <div class="num ${les.kind}">${les.badge || (les.kind === "sec" ? s.total : les.n)}</div>
           <div class="body"><div class="name">${les.kind === "lesson" ? "מפגש " + les.n + " · " + esc(les.title) : esc(les.heading)}</div>
-          <div class="meta">${les.kind === "sec" ? "" : s.total + " " + (les.unit || "מילים")}${teacherCount(les) ? " · קול המורה" : ""} · ידעתי ${s.ok} · לא ידעתי ${s.no}${s.seen ? "" : " · עוד לא התחלת"}</div>
-          <div class="bar"><div class="ok" style="width:${100 * s.ok / s.total}%"></div><div class="no" style="width:${100 * s.no / s.total}%"></div></div></div>
+          <div class="meta">${les.guide ? "הסבר, כללים וסדר התרגול · " + les.guide.guide.filter(b => b.audio && b.audio.length).length + " קטעים בקול המורה" : (les.kind === "sec" ? "" : s.total + " " + (les.unit || "מילים")) + (teacherCount(les) ? " · קול המורה" : "") + " · ידעתי " + s.ok + " · לא ידעתי " + s.no + (s.seen ? "" : " · עוד לא התחלת")}</div>
+          <div class="bar"><div class="ok" style="width:${100 * s.ok / (s.total || 1)}%"></div><div class="no" style="width:${100 * s.no / (s.total || 1)}%"></div></div></div>
           <div class="chev"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div></button>`;
       }).join("")}</div>
       <div class="foot">הקול: ${esc(DATA.voice_label || "קול סינתטי (Azure, ניב ירדני)")}. ההתקדמות נשמרת בדפדפן הזה בלבד. <button class="chip" data-reset>איפוס ההתקדמות</button></div>`);
@@ -332,15 +349,17 @@
 
   function openLessonMenu(n) {
     const les = lesson(n); if (!les) { go("home"); return; } n = les.key; const s = stats(les);
+    if (les.guide) { renderGuide(les); return; }
+    const unitAll = les.unit === "קבוצות" ? "כל הקבוצות" : les.unit === "צורות" ? "כל הצורות" : les.unit === "משפטים" ? "כל המשפטים" : "כל המילים";
     h(`
       <div class="top"><button class="iconbtn" data-back aria-label="חזרה"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <div style="flex:1;min-width:0"><h1>${esc(les.heading)}</h1><div class="sub">${esc(les.title)}</div></div></div>
       <div class="summary"><h2>${s.total} ${les.unit || "מילים"}</h2>
         <div class="nums"><div class="ok">${s.ok}<span>ידעתי</span></div><div class="no">${s.no}<span>לא ידעתי</span></div><div>${s.total - s.seen}<span>עוד לא נבחנו</span></div></div>
         <div class="stack">
-          <button class="primary" data-start="all">תרגול ${les.unit === "קבוצות" ? "כל הקבוצות" : "כל המילים"}</button>
+          <button class="primary" data-start="all">תרגול ${unitAll}</button>
           <button data-start="unknown" ${s.ok === s.total ? "disabled" : ""}>רק מה שעוד לא ידעתי (${s.total - s.ok})</button>
-          <button data-list>רשימת המילים עם שמע</button>
+          <button data-list>${les.verb ? "טבלת הנטייה עם שמע" : les.unit === "משפטים" ? "כל המשפטים עם שמע" : "רשימת המילים עם שמע"}</button>
         </div></div>`);
     $app.querySelector("[data-back]").onclick = () => go("home");
     $app.querySelectorAll("[data-start]").forEach(b => b.onclick = () => startLesson(n, b.dataset.start));
@@ -348,6 +367,41 @@
     S.lesson = n; S.screen = "menu";
     try { history.replaceState(null, "", location.pathname + location.search + "#" + n); } catch (e) { }
     window.claude?.hot?.snapshot?.(snapshot);
+  }
+
+  // the reading screen of the conjugation lesson: the teacher's explanation, the rules, how to practice
+  function renderGuide(les) {
+    const L = les.guide;
+    h(`
+      <div class="top"><button class="iconbtn" data-back aria-label="חזרה"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div style="flex:1;min-width:0"><h1>${esc(les.heading)}</h1><div class="sub">מפגש ${L.n} · ${esc(L.title)}</div></div></div>
+      <div class="guide">${L.guide.map(b => `<section class="gblock ${b.proverb ? "proverb" : ""}" id="g-${esc(b.id)}"><h2>${esc(b.title)}</h2>
+        ${(b.text || []).map((t, i) => `<p class="${b.proverb && i === 0 ? "tl big" : ""}">${esc(t)}</p>`).join("")}
+        ${b.steps ? `<ol class="steps">${b.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}
+        ${(b.audio || []).map((a, i) => `<button class="gaudio" data-gplay="${esc(b.id)}:${i}">${SPK} ${esc(a.label)}</button>`).join("")}
+        </section>`).join("")}
+      <div class="stack"><button class="primary" data-go="conj-v-${esc(L.verbs[0].key)}">להתחיל: נטיית ${esc(L.verbs[0].tl)}</button></div></div>`);
+    $app.querySelector("[data-back]").onclick = () => go("home");
+    $app.querySelectorAll("[data-gplay]").forEach(b => b.onclick = () => { const [id, i] = b.dataset.gplay.split(":"); const blk = L.guide.find(x => x.id === id); play(blk.audio[+i], false, b); });
+    $app.querySelectorAll("[data-go]").forEach(b => b.onclick = () => openLessonMenu(b.dataset.go));
+    S.lesson = les.key; S.screen = "menu";
+    try { history.replaceState(null, "", location.pathname + location.search + "#" + les.key); } catch (e) { }
+    window.claude?.hot?.snapshot?.(snapshot);
+  }
+  // the paradigm of one verb as a table: persons × (without ב׳ / with ב׳ / with מ׳), a speaker per cell
+  function renderTable(les) {
+    const v = les.verb, L = (DATA.conj || []).find(x => x.verbs.includes(v)) || DATA.conj[0];
+    const kinds = ["bare", "b", "m"].filter(k => v.items.some(it => it.kind === k));
+    const cell = it => it ? `<td><div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div>${spkBtn(it)}</td>` : "<td></td>";
+    h(`
+      <div class="top"><button class="iconbtn" data-back aria-label="חזרה"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <div style="flex:1;min-width:0"><h1>נטיית ${esc(v.tl)} – ${esc(v.he)}</h1><div class="sub">משקל ${esc(v.pattern)} · ${esc(v.source)}</div></div></div>
+      ${v.note ? `<p class="vnote">${esc(v.note)}</p>` : ""}
+      <table class="conjtable"><thead><tr><th></th>${kinds.map(k => `<th>${esc(L.kinds[k].label)}</th>`).join("")}</tr></thead><tbody>
+      ${L.persons.map(p => `<tr><th>${esc(p.he)}<div class="ptl">${esc(p.tl)}</div></th>${kinds.map(k => cell(v.items.find(it => it.p === p.p && it.kind === k))).join("")}</tr>`).join("")}</tbody></table>
+      <div class="hint">${kinds.map(k => esc(L.kinds[k].label) + ": " + esc(L.kinds[k].hint)).join(" · ")}<br>לחיצה על הרמקול משמיעה (${v.items.some(it => it.teacher) ? "קול המורה; לצורות בלי הקלטה – קול מחשב" : "קול מחשב"}).</div>`);
+    $app.querySelector("[data-back]").onclick = () => openLessonMenu(les.key);
+    $app.querySelectorAll("[data-id]").forEach(b => b.onclick = () => play(findItem(b.dataset.id), false, b));
   }
 
   function currentItem() {
@@ -443,7 +497,7 @@
     } else { toast("הדפדפן הזה לא תומך בהקלטה"); }
   }
   function recRow(it) {
-    if ((!SR && !canRecord) || it.group) return "";
+    if ((!SR && !canRecord) || (it.group && it.group !== "conj") || !it.ar) return "";
     const r = S.rec && S.rec.id === it.id ? S.rec : null;
     const mic = `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
     let body = "";
@@ -490,6 +544,22 @@
       const q = it.kind === "vowel" && (it.pair || it.pair_ar) ? "יש מילה שנכתבת באותן אותיות עם תנועות אחרות. מה שתי המילים אומרות?" : "למילה הזו יש יותר ממשמעות אחת. מה הן?";
       return { label: "כמה משמעויות", front: `${word}<div class="flipnote">${q}</div>`, back: `${word}${alts}${it.note ? `<div class="gnote">${esc(it.note)}</div>` : ""}`, doubt: "" };
     }
+    if (it.group === "conj") {
+      if (it.ctype === "sent") {
+        return { label: "משפט לתרגול", front: `<div class="he sent">${esc(it.he)}</div><div class="flipnote">אמרו את המשפט בערבית, ואז השוו למורה</div>`,
+          back: `<div class="tl sent">${esc(it.tl)}</div><div class="he small">${esc(it.he)}</div>${soundRow(it)}${it.teacher_he ? `<div class="sound"><button data-play="he" aria-label="התרגום בקול המורה">${SPK} התרגום בקול המורה</button></div>` : ""}`, doubt: "" };
+      }
+      const badge = `<span class="fbadge ${esc(it.kind)}">${esc(it.kind_label)}</span>`;
+      const who = `<div class="he">${esc(it.person_he)} <span class="ptl">${esc(it.person_tl)}</span></div><div class="vinf">${esc(it.inf_he)} <b>${esc(it.verb_tl)}</b></div>`;
+      if (it.ctype === "neg") {
+        return { label: "שלילה", front: `${who}<div class="pos">בחיוב: <b>${esc(it.pos_tl)}</b></div><div class="flipnote">איך אומרים את זה בשלילה? (שתי דרכים)</div>`,
+          back: `<div class="tl">${esc(it.tl)}</div><div class="alt2">או: <b>${esc(it.alt)}</b> <span class="muted">(התנועה לפני ה-ש משתנה לפי הפועל)</span></div><div class="ar" lang="ar">${esc(it.ar)}</div>${soundRow(it)}`, doubt: "" };
+      }
+      const cf = he2ar ? `${who}${badge}<div class="flipnote">${esc(it.kind_hint)}</div>` : `<div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div>${soundRow(it)}<div class="flipnote">איזה גוף, ואיזו צורה?</div>`;
+      const cb = he2ar ? `<div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div>${badge}${soundRow(it)}` : `${who}${badge}${soundRow(it)}`;
+      const cd = it.conf && it.conf !== "high" ? `<div class="doubt">⚠ הצורה הזו נכתבה לפי ההקלטה של המורה ולא אומתה מול הספר</div>` : "";
+      return { label: he2ar ? "גוף + פועל" : "הצורה", front: cf, back: cb, doubt: cd };
+    }
     const front = he2ar
       ? `<div class="he">${esc(it.he)}</div><div class="flipnote">איך אומרים את זה בערבית?</div>`
       : `<div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div>${soundRow(it)}<div class="flipnote">${it.cog && it.cog.relation === "false" ? "מה זה אומר? זהירות, זה לא מה שזה נשמע" : "מה זה אומר?"}</div>`;
@@ -521,7 +591,7 @@
     return `<div class="sound" title="${t === it.teacher ? "קול המורה" : "קול מחשב"}"><button data-play="normal"${p} aria-label="השמעה"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg> השמע</button><button data-play="slow"${p} aria-label="השמעה איטית"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3z" fill="currentColor"/><path d="M16 12h5M18.5 9.5 21 12l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> לאט</button></div>`;
   }
   function wireSound(it) {
-    $app.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.stopPropagation(); play(b.dataset.pid ? findItem(b.dataset.pid) : it, b.dataset.play === "slow", b); });
+    $app.querySelectorAll("[data-play]").forEach(b => b.onclick = e => { e.stopPropagation(); if (b.dataset.play === "he") { play({ teacher: it.teacher_he }, false, b); return; } play(b.dataset.pid ? findItem(b.dataset.pid) : it, b.dataset.play === "slow", b); });
   }
   function reveal() {
     S.revealed = true; render();
@@ -562,9 +632,10 @@
 
   function renderList() {
     const les = lesson(S.lesson);
+    if (les.verb) { renderTable(les); return; }
     h(`
       <div class="top"><button class="iconbtn" data-back aria-label="חזרה"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
-        <div style="flex:1;min-width:0"><h1>${esc(les.heading)} – רשימת המילים</h1><div class="sub">${les.items.length} מילים · לחיצה על הרמקול משמיעה</div></div></div>
+        <div style="flex:1;min-width:0"><h1>${esc(les.heading)} – ${les.unit === "משפטים" ? "כל המשפטים" : "רשימת המילים"}</h1><div class="sub">${les.items.length} ${les.unit || "מילים"} · לחיצה על הרמקול משמיעה</div></div></div>
       <div class="wordlist">${les.items.map((it, i) => listRow(les, it, i)).join("")}</div>`);
     $app.querySelector("[data-back]").onclick = () => openLessonMenu(les.key);
     $app.querySelectorAll("[data-id]").forEach(b => b.onclick = () => play(findItem(b.dataset.id), false, b));
@@ -577,6 +648,10 @@
   function listRow(les, it, i) {
     const num = `<div class="n">${les.kind === "lesson" ? esc(it.n) : i + 1}<div class="st ${store.status[it.id] || ""}"></div></div>`;
     if (it.group === "syn") return `<div class="word grpw">${num}<div class="w"><div class="he big">${esc(it.he)}</div>${it.members.map(m => `<div class="gm"><span class="tl">${esc(m.tl)}</span> <span class="ar" lang="ar">${esc(m.ar)}</span> ${spkBtn(m)}</div>`).join("")}${it.note ? `<div class="gnote">${esc(it.note)}</div>` : ""}</div><span></span></div>`;
+    if (it.group === "conj") {
+      if (it.ctype === "sent") return `<div class="word">${num}<div class="w"><div class="tl sent">${esc(it.tl)}</div><div class="he">${esc(it.he)}</div></div>${spkBtn(it)}</div>`;
+      return `<div class="word">${num}<div class="w"><div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div><div class="he">${esc(it.he)} · <span class="fbadge ${esc(it.kind)}">${esc(it.kind_label)}</span>${it.alt ? " · " + esc(it.alt) : ""}</div></div>${spkBtn(it)}</div>`;
+    }
     if (it.group === "homo") { const w = it.item, ms = [w.he].concat(it.others.map(o => o.he)); const twin = it.pair ? ` · <b>${esc(it.pair.tl)}</b> = ${esc(it.pair.he)}` : it.pair_ar ? ` · <b>${esc(it.pair_tl || "")}</b> = ${esc(it.pair_he || "")}` : "";
       return `<div class="word">${num}<div class="w"><div class="tl">${esc(w.tl)}</div><div class="ar" lang="ar">${esc(w.ar)}</div><div class="he">${ms.map((m, k) => `<span class="k">${k + 1}</span> ${esc(m)}`).join(" ")}${twin}</div></div>${spkBtn(w)}</div>`; }
     return `<div class="word">${num}<div class="w"><div class="tl">${esc(it.tl)}</div><div class="ar" lang="ar">${esc(it.ar)}</div><div class="he">${esc(it.he)}</div>${rootRow(it)}${cogRow(it)}${homoRow(it)}${metaRow(it)}</div>${spkBtn(it)}</div>`;
@@ -589,7 +664,7 @@
     else if (e.key === "ArrowRight" && S.revealed) mark("good");
     else if (e.key === "ArrowLeft" && S.revealed) mark("again");
     else if (e.key === "ArrowDown" && S.revealed) { e.preventDefault(); mark("hard"); }
-    else if (e.key.toLowerCase() === "r") { const it = currentItem(); if (it && !it.group) recordAnswer(it); }
+    else if (e.key.toLowerCase() === "r") { const it = currentItem(); if (it && (!it.group || (it.group === "conj" && it.ar))) recordAnswer(it); }
     else if (e.key.toLowerCase() === "p") { const it = primary(currentItem()); if (it) play(it, false, $app.querySelector('[data-play="normal"]')); }
   });
 
@@ -602,14 +677,14 @@
         if (S.screen === "menu") { openLessonMenu(S.lesson); return; }
         if (S.screen === "cards" && !currentItem()) S.screen = "home";
       } else {
-        const m = /^#((?:lesson|use|verb|syn|homo|cog)-\d+|sec-[a-z]+|cog-false|review)$/.exec(location.hash);
+        const m = /^#((?:lesson|use|verb|syn|homo|cog)-\d+|sec-[a-z]+|cog-false|review|conj-[a-z0-9-]+)$/.exec(location.hash);
         if (m && lesson(m[1])) { openLessonMenu(m[1]); return; }
       }
       render();
     }).catch(() => { $app.innerHTML = '<p>לא הצלחתי לטעון את רשימת המילים (vocab.json).</p>'; });
   }
   addEventListener("hashchange", () => {
-    const m = /^#((?:lesson|use|verb|syn|homo|cog)-\d+|sec-[a-z]+|cog-false|review)$/.exec(location.hash);
+    const m = /^#((?:lesson|use|verb|syn|homo|cog)-\d+|sec-[a-z]+|cog-false|review|conj-[a-z0-9-]+)$/.exec(location.hash);
     if (m && lesson(m[1]) && S.lesson !== m[1]) openLessonMenu(m[1]);
     else if (!location.hash && S.screen !== "home") go("home");
   });
